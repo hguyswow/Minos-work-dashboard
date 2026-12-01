@@ -549,6 +549,71 @@
       border-bottom-color: var(--accent);
     }
 
+    /* WD-88: AI 탭 펄스 효과 및 상태 점 */
+    #tab-ai {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+    @keyframes aiTabPulse {
+      0% {
+        box-shadow: 0 0 0 0 var(--accent);
+      }
+      50% {
+        box-shadow: 0 0 0 5px transparent;
+      }
+      100% {
+        box-shadow: 0 0 0 0 transparent;
+      }
+    }
+    #tab-ai.pulse-attention:not(.active) {
+      animation: aiTabPulse 1.4s ease-in-out 3;
+      border-radius: 4px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #tab-ai.pulse-attention {
+        animation: none !important;
+      }
+    }
+    .ai-status-dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      margin-left: 2px;
+      transition: background-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .ai-status-dot.dot-unconfigured {
+      background-color: var(--strong);
+    }
+    .ai-status-dot.dot-idle {
+      background-color: transparent;
+      border: 1.5px solid var(--accent, #3b82f6);
+      box-sizing: border-box;
+    }
+    .ai-status-dot.dot-ok {
+      background-color: var(--ok);
+      box-shadow: 0 0 4px var(--ok);
+    }
+    .ai-status-dot.dot-err {
+      background-color: var(--danger);
+    }
+    @keyframes dotBlink {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.25; transform: scale(0.85); }
+    }
+    .ai-status-dot.dot-checking {
+      background-color: #eab308;
+      animation: dotBlink 0.8s ease-in-out infinite;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .ai-status-dot.dot-checking {
+        animation: none !important;
+      }
+    }
+
     /* 가져오기 뷰 전용 스타일 */
     .import-controls-card {
       background: var(--card);
@@ -853,6 +918,16 @@
     }
 
     @media (max-width: 600px) {
+      .tab-bar {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+      }
+      .tab-btn {
+        padding: 0.5rem 0.6rem;
+        font-size: 0.88rem;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
       .container {
         padding: 0.5rem;
       }
@@ -918,7 +993,7 @@
     <div id="import-tab-bar" class="tab-bar" style="display:none;">
       <button id="tab-import" type="button" class="tab-btn active">작업일보 가져오기</button>
       <button id="tab-templates" type="button" class="tab-btn">양식 관리</button>
-      <button id="tab-ai" type="button" class="tab-btn">🤖 AI로 가져오기</button>
+      <button id="tab-ai" type="button" class="tab-btn">🤖 AI로 가져오기<span id="ai-tab-status-dot" class="ai-status-dot dot-unconfigured" title="AI 미설정"></span></button>
     </div>
 
     <!-- 0. 작업일보 가져오기 화면 (WD-74) -->
@@ -1618,9 +1693,26 @@
           viewImport.style.display = 'block';
           updateImportTemplateOptions();
         } else if (mode === 'ai') {
-          if (tabAi) tabAi.classList.add('active');
+          if (tabAi) {
+            tabAi.classList.add('active');
+            tabAi.classList.remove('pulse-attention');
+            try { sessionStorage.setItem(siteKey('ai_tab_visited'), '1'); } catch (_) {}
+          }
           if (viewAi) viewAi.style.display = 'block';
-          loadAiSettings();
+          loadAiSettings().then(() => {
+            const isConfigured = aiConfigState && (aiConfigState.hasKey || aiConfigState.provider === 'lmstudio');
+            if (isConfigured && (!aiLastOkAt || Date.now() - aiLastOkAt >= 5 * 60 * 1000)) {
+              ensureAiConnected({ silent: true }).then((res) => {
+                if (res && res.ok) {
+                  aiTestResultMsg.textContent = `✓ 연결 성공 (${res.latencyMs || 0}ms)`;
+                  aiTestResultMsg.style.color = 'var(--ok)';
+                } else if (res && !res.ok) {
+                  aiTestResultMsg.textContent = '⚠ ' + (res.msg || '연결 실패');
+                  aiTestResultMsg.style.color = 'var(--danger)';
+                }
+              }).catch(() => {});
+            }
+          });
           initAiDates();
         } else {
           tabTemplates.classList.add('active');
@@ -3809,6 +3901,7 @@
           aiChkVision.checked = res.vision === true;
           aiInputApiKey.value = '';
 
+          const isConfigured = Boolean(res && (res.hasKey || res.provider === 'lmstudio'));
           if (res.hasKey) {
             aiKeyHintDisplay.textContent = `저장됨 ${res.keyHint}`;
             aiKeyHintDisplay.style.display = 'inline-block';
@@ -3828,6 +3921,17 @@
             aiInputApiKey.placeholder = 'API 키 입력';
             aiSettingsBadge.textContent = '설정 필요 (미완료)';
             aiSettingsBadge.className = 'badge-pill warn';
+          }
+
+          // WD-88: 상태 점 갱신 (최근 성공이면 ok, 설정됨+미검사면 idle, 미설정이면 unconfigured)
+          if (isConfigured) {
+            if (aiLastOkAt && (Date.now() - aiLastOkAt < 5 * 60 * 1000)) {
+              updateAiTabStatusDot('ok');
+            } else {
+              updateAiTabStatusDot('idle');
+            }
+          } else {
+            updateAiTabStatusDot('unconfigured');
           }
 
           // 비전 지원 여부 시각적 피드백
@@ -3894,6 +3998,7 @@
           }
           const res = await api('/api/ai-config', { method: 'PUT', body });
           aiConfigState = res;
+          aiLastOkAt = 0;
           aiCfgMsgBanner.className = 'msg-banner ok';
           aiCfgMsgBanner.textContent = '✓ AI 설정이 성공적으로 저장되었습니다.';
           aiCfgMsgBanner.style.display = 'block';
@@ -3923,6 +4028,7 @@
               apiKey: null,
             },
           });
+          aiLastOkAt = 0;
           await loadAiSettings();
         } catch (err) {
           alert('키 삭제 실패: ' + err.message);
@@ -3931,21 +4037,115 @@
         }
       };
 
+      // WD-88: AI 오류 문구 공통 매핑
+      function mapAiError(err, isParse = false) {
+        const code = err && err.data && err.data.error;
+        let msg = err && err.data && err.data.message ? err.data.message : (err && err.message ? err.message : '오류 발생');
+        if (code === 'ai_not_configured') msg = 'AI 설정을 먼저 저장하세요.';
+        else if (code === 'ai_auth') msg = 'API 키가 올바르지 않습니다.';
+        else if (code === 'ai_rate_limited' || code === 'rate_limited') {
+          msg = isParse ? '요청 한도 초과, 잠시 후 다시 시도하세요 (분당 최대 6회).' : '요청 한도 초과, 잠시 후 다시 시도하세요.';
+        }
+        else if (code === 'ai_timeout' || code === 'ai_unreachable') {
+          msg = isParse ? 'AI 서비스에 연결할 수 없습니다(LM Studio라면 실행 여부·주소 확인).' : 'AI 서비스에 연결할 수 없습니다.';
+        }
+        else if (code === 'ai_bad_output') msg = 'AI 응답을 해석하지 못했습니다. 다시 시도하거나 다른 모델을 사용하세요.';
+        else if (code === 'vision_unsupported') msg = '현재 설정된 AI 모델은 이미지 분석을 지원하지 않습니다.';
+        return { code, msg };
+      }
+
+      // WD-88: 탭 버튼 연결 상태 점 갱신
+      function updateAiTabStatusDot(state) {
+        const dot = document.getElementById('ai-tab-status-dot');
+        if (!dot) return;
+        dot.className = 'ai-status-dot';
+        if (state === 'ok') {
+          dot.classList.add('dot-ok');
+          dot.setAttribute('title', 'AI 연결 정상');
+        } else if (state === 'checking') {
+          dot.classList.add('dot-checking');
+          dot.setAttribute('title', 'AI 연결 확인 중…');
+        } else if (state === 'idle') {
+          dot.classList.add('dot-idle');
+          dot.setAttribute('title', 'AI 설정됨 · 연결 확인 전');
+        } else if (state === 'err') {
+          dot.classList.add('dot-err');
+          dot.setAttribute('title', 'AI 연결 실패');
+        } else {
+          dot.classList.add('dot-unconfigured');
+          dot.setAttribute('title', 'AI 미설정');
+        }
+      }
+
+      // WD-88: AI 연결 확인 (5분 캐시, 1회 자동 재시도)
+      let aiLastOkAt = 0;
+      let aiConnectingPromise = null;
+
+      async function ensureAiConnected(options = {}) {
+        const force = options.force === true;
+        if (!force && aiLastOkAt && (Date.now() - aiLastOkAt < 5 * 60 * 1000)) {
+          return { ok: true, cached: true };
+        }
+        if (aiConnectingPromise) {
+          return await aiConnectingPromise;
+        }
+
+        aiConnectingPromise = (async () => {
+          updateAiTabStatusDot('checking');
+          let attempt = 0;
+          let lastErr = null;
+          while (attempt < 2) {
+            attempt++;
+            try {
+              const res = await api('/api/ai/test', { method: 'POST' });
+              aiLastOkAt = Date.now();
+              updateAiTabStatusDot('ok');
+              return { ok: true, latencyMs: res.latencyMs || 0, attempt };
+            } catch (err) {
+              lastErr = err;
+              const errCode = lastErr && lastErr.data && lastErr.data.error;
+              if (errCode === 'ai_not_configured') {
+                break; // 미설정 상태는 즉시 종료
+              }
+              if (attempt < 2) {
+                // 콜드 스타트 대비 2초 후 1회 재시도
+                await new Promise((r) => setTimeout(r, 2000));
+              }
+            }
+          }
+          aiLastOkAt = 0;
+          const { code, msg } = mapAiError(lastErr);
+          if (code === 'ai_not_configured') {
+            updateAiTabStatusDot('unconfigured');
+          } else {
+            updateAiTabStatusDot('err');
+          }
+          return { ok: false, error: lastErr, code, msg };
+        })();
+
+        try {
+          return await aiConnectingPromise;
+        } finally {
+          aiConnectingPromise = null;
+        }
+      }
+
       // 연결 테스트 버튼
       btnAiTestConn.onclick = async () => {
         btnAiTestConn.disabled = true;
         aiTestResultMsg.textContent = '테스트 중…';
         aiTestResultMsg.style.color = 'var(--sub)';
         try {
-          const res = await api('/api/ai/test', { method: 'POST' });
-          aiTestResultMsg.textContent = `✓ 연결 성공 (${res.latencyMs || 0}ms)`;
-          aiTestResultMsg.style.color = 'var(--ok)';
+          const res = await ensureAiConnected({ force: true });
+          if (res.ok) {
+            aiTestResultMsg.textContent = `✓ 연결 성공 (${res.latencyMs || 0}ms)`;
+            aiTestResultMsg.style.color = 'var(--ok)';
+          } else {
+            aiTestResultMsg.textContent = '⚠ ' + (res.msg || 'AI 서비스에 연결할 수 없습니다.');
+            aiTestResultMsg.style.color = 'var(--danger)';
+          }
         } catch (err) {
-          const code = err.data && err.data.error;
-          let msg = err.data && err.data.message ? err.data.message : err.message;
-          if (code === 'ai_not_configured') msg = 'AI 설정을 먼저 저장하세요.';
-          else if (code === 'ai_auth') msg = 'API 키가 올바르지 않습니다.';
-          else if (code === 'ai_timeout' || code === 'ai_unreachable') msg = 'AI 서비스에 연결할 수 없습니다.';
+          const { msg } = mapAiError(err);
           aiTestResultMsg.textContent = '⚠ ' + msg;
           aiTestResultMsg.style.color = 'var(--danger)';
         } finally {
@@ -4116,8 +4316,23 @@
         }
 
         btnRunAiParse.disabled = true;
+        aiParseSpinner.textContent = '⏳ AI 연결 확인 중입니다...';
         aiParseSpinner.style.display = 'inline-block';
         try {
+          // WD-88: 분석 전 자동 연결 테스트 (5분 캐시, 1회 자동 재시도)
+          const conn = await ensureAiConnected();
+          if (!conn.ok) {
+            aiParseMsgBanner.className = 'msg-banner err';
+            if (conn.code === 'ai_not_configured') {
+              aiParseMsgBanner.textContent = '⚠ ' + (conn.msg || 'AI 설정을 먼저 저장하세요.');
+            } else {
+              aiParseMsgBanner.textContent = '⚠ 연결 실패: ' + (conn.msg || 'AI 서비스에 연결할 수 없습니다.');
+            }
+            aiParseMsgBanner.style.display = 'block';
+            return;
+          }
+
+          aiParseSpinner.textContent = '⏳ AI 분석 중입니다... 잠시만 기다려주세요 (최대 90초)';
           if (!aiTodayDateStr) await initAiDates();
           const res = await api('/api/ai/parse', {
             method: 'POST',
@@ -4125,15 +4340,12 @@
           });
           renderAiParsedResults(res);
         } catch (err) {
-          const code = err.data && err.data.error;
-          let msg = err.data && err.data.message ? err.data.message : err.message;
-          if (code === 'ai_not_configured') msg = 'AI 설정을 먼저 저장하세요.';
-          else if (code === 'ai_auth') msg = 'API 키가 올바르지 않습니다.';
-          else if (code === 'ai_rate_limited') msg = '요청 한도 초과, 잠시 후 다시 시도하세요.';
-          else if (code === 'ai_timeout' || code === 'ai_unreachable') msg = 'AI 서비스에 연결할 수 없습니다(LM Studio라면 실행 여부·주소 확인).';
-          else if (code === 'ai_bad_output') msg = 'AI 응답을 해석하지 못했습니다. 다시 시도하거나 다른 모델을 사용하세요.';
-          else if (code === 'rate_limited') msg = '요청 한도 초과, 잠시 후 다시 시도하세요 (분당 최대 6회).';
-          else if (code === 'vision_unsupported') msg = '현재 설정된 AI 모델은 이미지 분석을 지원하지 않습니다.';
+          const { code, msg } = mapAiError(err, true);
+          if (code === 'ai_timeout' || code === 'ai_unreachable') {
+            aiLastOkAt = 0;
+            updateAiTabStatusDot('err');
+            ensureAiConnected({ force: true, silent: true }).catch(() => {});
+          }
           aiParseMsgBanner.className = 'msg-banner err';
           aiParseMsgBanner.textContent = '⚠ 분석 오류: ' + msg;
           aiParseMsgBanner.style.display = 'block';
@@ -4971,11 +5183,21 @@
       window.applyAiParsedData = () => btnApplyAiData.click();
       window.setAiConfigState = (st) => { aiConfigState = st; };
       window.getAiConfigState = () => aiConfigState;
+      window.ensureAiConnected = ensureAiConnected;
+      window.getAiLastOkAt = () => aiLastOkAt;
+      window.setAiLastOkAt = (t) => { aiLastOkAt = t; };
+      window.updateAiTabStatusDot = updateAiTabStatusDot;
 
       // 10. 초기화
       tabBar.style.display = 'flex';
+      if (!sessionStorage.getItem(siteKey('ai_tab_visited')) && !sessionStorage.getItem('ai_tab_visited')) {
+        if (tabAi) tabAi.classList.add('pulse-attention');
+      }
       initTargetDate();
       renderPdfPage(1);
+
+      // WD-88: 페이지 최초 로드 시 AI 탭 진입 전에도 상태 점 반영 (설정됨=idle, 미설정=unconfigured)
+      loadAiSettings().catch(() => {});
 
       (async () => {
         try {

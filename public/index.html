@@ -2902,12 +2902,13 @@ function render() {
           ? el('button', { class: 'btn', text: '오늘 내용 → 내일 복사', onclick: copyTodayToTomorrow })
           : el('button', { class: 'btn', text: '어제 내용 → 오늘 복사', onclick: copyPrev }),
         el('button', { class: 'btn', text: '출력', title: '일일 보고용 인쇄 / PDF 저장', onclick: printReport }),
+        el('button', { class: 'btn', text: '공문', title: '공문 작성 / 출력', onclick: () => { location.href = withSitePrefix('/gongmun'); } }),
         el('button', { class: 'btn', text: '월별계획', onclick: openPlansModal }),
         el('button', { class: 'btn', text: '설정', onclick: openSettingsModal }),
         el('button', { class: 'btn', text: '로그아웃', onclick: logout })
       );
     } else {
-      r.append(navGroup, viewControl, themeBtn, el('button', { class: 'btn faint', text: '지난 날짜', onclick: openHistoryModal }), el('button', { class: 'btn faint', text: '출력', title: '일일 보고용 인쇄 / PDF 저장', onclick: printReport }), el('button', { class: 'btn faint', text: '관리자', onclick: openLogin }));
+      r.append(navGroup, viewControl, themeBtn, el('button', { class: 'btn faint', text: '지난 날짜', onclick: openHistoryModal }), el('button', { class: 'btn faint', text: '출력', title: '일일 보고용 인쇄 / PDF 저장', onclick: printReport }), el('button', { class: 'btn faint', text: '공문', title: '공문 작성 / 출력', onclick: () => { location.href = withSitePrefix('/gongmun'); } }), el('button', { class: 'btn faint', text: '관리자', onclick: openLogin }));
     }
   }
   fitHeaderTitle();

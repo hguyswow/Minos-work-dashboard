@@ -296,6 +296,24 @@
       color: var(--text-primary);
     }
 
+    .guide-shot {
+      margin: 1rem 0;
+    }
+
+    .guide-shot img {
+      display: block;
+      max-width: 100%;
+      height: auto;
+      border: 1px solid var(--border-color, rgba(128, 128, 128, 0.3));
+      border-radius: 6px;
+    }
+
+    .guide-shot figcaption {
+      margin-top: 0.35rem;
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+    }
+
     .callout-warning {
       background: rgba(245, 158, 11, 0.08);
       border-left: 4px solid #f59e0b;
@@ -409,7 +427,7 @@
         </a>
         <div class="header-titles">
           <h1>Minos work dashboard</h1>
-          <div class="sub-title">작업현황 대시보드 사용 설명서 · 문서 갱신: 2026-11-25</div>
+          <div class="sub-title">작업현황 대시보드 사용 설명서 · 문서 갱신: 2026-12-01</div>
         </div>
       </div>
       <div>
@@ -449,6 +467,7 @@
         <li class="toc-item"><a href="#section-6">6. 비밀번호 관리 & 보안</a></li>
         <li class="toc-item"><a href="#section-7">7. 데이터 관리, 백업 & 설치 운영</a></li>
         <li class="toc-item"><a href="#section-8">8. TV 현장 운영 팁 & FAQ</a></li>
+        <li class="toc-item"><a href="#section-9">9. 공문 작성, 도장 & 공문리스트</a></li>
       </ul>
     </nav>
 
@@ -469,6 +488,7 @@
             </ul>
           </li>
           <li><strong>파일박스 (사무실 파일 전달 창구, <span class="badge">/files</span>)</strong>: 도면, 사진, 작업일보 등 사무실 파일을 안전하게 올리고 내려받을 수 있는 현장 파일 공유 창구입니다 (사무실 비밀번호 또는 관리자 인증 필요).</li>
+          <li><strong>공문 작성 (<span class="badge">/gongmun</span>)</strong>: 회사 공문 양식 위에 글상자·도장을 올려 공문을 작성·출력하고 공문리스트·첨부를 관리합니다. 자세한 사용법은 <a href="#section-9">9. 공문 작성, 도장 & 공문리스트</a>를 보세요.</li>
           <li><strong>멀티 현장 (여러 현장을 한 서버로, <span class="badge">/s/현장코드/</span>)</strong>: 현장이 둘 이상이면 처음 접속 시 <strong>현장 선택 화면</strong>이 나타나고, 고른 현장은 브라우저가 기억합니다. 헤더의 <span class="badge">현장 전환</span>으로 다른 현장으로 바꿀 수 있습니다. 현장마다 작업 기록·파일박스·관리자 비밀번호·날씨·공고가 분리되며, 모니터는 <span class="badge">/s/현장코드/tv</span> 주소로 현장을 지정합니다. 현장 추가·이름 변경·삭제는 선택 화면의 <strong>현장 관리</strong>에서 총괄 마스터 키로 합니다(새 현장의 관리자 비밀번호는 초기값이므로 입장 후 바꿔 주세요). 현장이 하나뿐이면 이 기능은 보이지 않습니다.</li>
           <li><strong>접속 주소 및 네트워크 연결</strong>:
             <ul style="margin-top: 0.3rem;">
@@ -546,8 +566,8 @@
           </li>
           <li><strong>AI로 작업일보 가져오기 (텍스트·이미지 붙여넣기)</strong>:
             <ol style="margin-top: 0.4rem;">
-              <li>작업일보 가져오기 화면의 <span class="badge">🤖 AI로 가져오기</span> 탭에서 먼저 <strong>AI 설정</strong>을 저장합니다. 서비스는 <strong>Gemini · DeepSeek · LM Studio(이 PC 로컬) · OpenCode Go · 직접 입력</strong>(OpenAI 호환 주소)에서 고르며, 고르면 주소·모델이 자동으로 채워집니다(수정 가능). API 키는 <strong>서버에만 저장</strong>되고 화면에는 다시 표시되지 않으며(마지막 4자리만), 관리자만 설정·사용할 수 있습니다. <span class="badge">연결 테스트</span>로 확인하세요. 키 없이 쓰는 LM Studio는 키를 비워 둡니다.</li>
-              <li>작업일보 <strong>텍스트를 붙여넣거나 이미지를 붙여넣기(Ctrl+V)·드래그·파일 선택</strong>하고 <span class="badge">분석하기</span>를 누르면 AI가 <strong>금일(오늘)·명일(내일)</strong> 내용을 작업현황·인원·장비·자재·특이사항으로 나눠 <strong>미리보기</strong>를 보여줍니다. 이미지를 쓰려면 이미지 지원 모델(예: Gemini)이어야 하고, DeepSeek 등 텍스트 전용은 텍스트만 가능합니다.</li>
+              <li>작업일보 가져오기 화면의 <span class="badge">🤖 AI로 가져오기</span> 탭에서 먼저 <strong>AI 설정</strong>을 저장합니다. 서비스는 <strong>Gemini · DeepSeek · LM Studio(이 PC 로컬) · OpenCode Go · 직접 입력</strong>(OpenAI 호환 주소)에서 고르며, 고르면 주소·모델이 자동으로 채워집니다(수정 가능). API 키는 <strong>서버에만 저장</strong>되고 화면에는 다시 표시되지 않으며(마지막 4자리만), 관리자만 설정·사용할 수 있습니다. <span class="badge">연결 테스트</span>로 확인할 수 있지만, 따로 누르지 않아도 탭에 들어가면 자동으로 연결을 미리 확인합니다. 키 없이 쓰는 LM Studio는 키를 비워 둡니다. 탭 이름 옆 <strong>점 색</strong>으로 상태를 알 수 있습니다: 파랑=설정됨(연결 확인 전) · 노랑 깜박임=확인 중 · 초록=연결 정상 · 빨강=연결 실패 · 회색=AI 미설정.</li>
+              <li>작업일보 <strong>텍스트를 붙여넣거나 이미지를 붙여넣기(Ctrl+V)·드래그·파일 선택</strong>하고 <span class="badge">🤖 작업일보 AI 분석하기</span>를 누르면 <strong>먼저 연결을 자동 확인</strong>(실패 시 2초 뒤 한 번 더 시도, 그래도 안 되면 원인 안내 후 중단, 5분 안에 확인했으면 생략)한 뒤 AI가 <strong>금일(오늘)·명일(내일)</strong> 내용을 작업현황·인원·장비·자재·특이사항으로 나눠 <strong>미리보기</strong>를 보여줍니다. 이미지를 쓰려면 이미지 지원 모델(예: Gemini)이어야 하고, DeepSeek 등 텍스트 전용은 텍스트만 가능합니다.</li>
               <li>미리보기에서 행 체크·글자 수정·삭제를 한 뒤, 오늘/내일 카드마다 적용 날짜를 고르고 <span class="badge">➕ 기존 내용에 추가</span> 또는 <span class="badge">♻ 기존 삭제 후 덮어쓰기</span>를 선택합니다(구역별로도 조정 가능, 결과 건수가 옆에 표시됩니다). 체크한 행이 없는 구역은 덮어쓰기여도 기존 내용이 지워지지 않습니다. 적용 전 자동 백업이 만들어지고, 다른 사람이 먼저 수정했다면 충돌 안내 후 중단됩니다. AI가 확신하지 못한 항목은 노란 안내로 표시되니 <strong>반드시 내용을 확인한 뒤 적용</strong>하세요.</li>
               <li><strong>개인정보 주의</strong>: Gemini 등 외부 서비스로 보낸 내용은 해당 회사 서버로 전송되며, 무료 티어는 입력이 서비스 개선에 쓰일 수 있습니다. 이름·연락처·업체명은 가급적 제외하고 붙여넣으세요(처음 사용 시 확인창이 뜹니다). 이 PC 안에서만 처리하려면 LM Studio를 쓰세요. 분당 6회까지, 한 번에 한 건만 분석됩니다.</li>
             </ol>
@@ -643,6 +663,7 @@
               <li><span class="badge">files/</span>: 파일박스에 업로드된 현장 파일 보관 폴더 (최대 5GB 관리).</li>
               <li><span class="badge">config.json</span>: 포트 번호, 시스템 설정 및 비밀번호 해시.</li>
               <li><span class="badge">import-templates.json</span>: 현장별 작업일보 PDF 가져오기 양식(최대 20개). 현장 데이터와 함께 이관·백업하세요.</li>
+              <li><span class="badge">gongmun/</span>: 공문 양식·작성본·도장·첨부 파일 보관 폴더(<strong>자동 백업에 포함되지 않으므로</strong> 필요하면 따로 복사).</li>
               <li><span class="badge">ai-config.json</span>: AI 가져오기 설정(서비스·주소·모델·<strong>API 키</strong>). 키가 들어 있으니 외부에 공유·공개하지 마세요.</li>
             </ul>
           </li>
@@ -663,7 +684,7 @@
           </li>
           <li><strong>설치 프로그램 및 트레이 런처</strong>:
             <ul style="margin-top: 0.3rem;">
-              <li>윈도우 전용 설치본(<span class="badge">WorkDashboard-Setup-1.6.0.exe</span>)으로 설치 시, PC 부팅 시 백그라운드로 자동 실행되는 시스템 트레이 런처가 함께 설치됩니다.</li>
+              <li>윈도우 전용 설치본(<span class="badge">WorkDashboard-Setup-1.7.0.exe</span>)으로 설치 시, PC 부팅 시 백그라운드로 자동 실행되는 시스템 트레이 런처가 함께 설치됩니다.</li>
               <li>설치본의 기본 데이터 폴더는 <span class="badge">%LOCALAPPDATA%\WorkDashboard</span>에 안전하게 격리 보관되며, 필요 시 환경변수 <span class="badge">WD_DATA_DIR</span>을 통해 원하는 드라이브나 폴더로 지정할 수 있습니다.</li>
             </ul>
           </li>
@@ -731,6 +752,64 @@
             </div>
           </li>
         </ol>
+      </div>
+    </section>
+
+    <!-- 9. 공문 작성 & 공문리스트 -->
+    <section id="section-9" class="section-card">
+      <div class="section-header">
+        <span class="section-num">9</span>
+        <h2>공문 작성, 도장 & 공문리스트</h2>
+      </div>
+      <div class="section-content">
+        <p>회사 공문 양식(이미지·PDF) 위에 글상자를 올려 공문을 작성·출력하고, 보낸 공문과 첨부 파일을 목록으로 관리합니다. 헤더의 <span class="badge">공문</span> 버튼(출력과 관리자 사이)으로 들어갑니다.</p>
+        <figure class="guide-shot">
+          <img src="/img/guide/06-gongmun-editor.png" alt="공문 작성 화면: 왼쪽 공문리스트, 가운데 A4 양식과 글상자, 오른쪽 속성 패널" loading="lazy">
+          <figcaption>공문 작성 화면 — 도장 상자를 선택하면 실제 크기(mm)·회전·인쇄 시 숨김 옵션이 보입니다.</figcaption>
+        </figure>
+        <ul>
+          <li><strong>로그인 구분</strong>: 공문 작성·저장·도장 사용은 <strong>사무실</strong> 로그인으로 가능하고, <strong>양식 등록·편집과 도장·서명 등록</strong>은 <strong>관리자</strong> 로그인이 필요합니다. 로그인 창에서 사무실/관리자를 골라 들어갑니다.</li>
+          <li><strong>양식 등록 (관리자)</strong>: <span class="badge">+ 새 양식 등록</span>에서 회사 공문 양식 이미지(PNG/JPG) 또는 PDF(쪽 선택)를 올리고, 용지 방향과 문서번호 규칙(앞부분·다음 번호·자릿수, 예: <span class="badge">○○현장-016</span>)을 정합니다.</li>
+          <li><strong>글상자 넣기</strong>: 도구줄의 <span class="badge">+ 글상자 추가</span>, 그리고 자동으로 채워지는 전용 상자 <span class="badge">+ 날짜</span>(형식 4종·달력으로 지정), <span class="badge">+ 문서번호</span>(저장 전에는 다음 번호를 "(예정)"으로 미리 표시, 저장 시 확정·직접 수정 가능), <span class="badge">+ 현장명</span>을 씁니다. 상자는 끌어서 옮기고 모서리로 크기를 바꾸며, 화살표 키로 미세 이동합니다.</li>
+          <li><strong>편집 요령</strong>: 상자를 <strong>더블클릭</strong>하면 바로 글을 고칠 수 있고(<span class="badge">Ctrl + Enter</span> 확정, <span class="badge">Esc</span> 취소), <strong>Ctrl을 누른 채 끌면 복사</strong>됩니다. 빈 곳을 누르면 선택이 풀리고 상자 테두리가 흐려져 여백·정렬을 보기 쉽습니다. 좌우 패널 경계선을 끌어 너비를 조절할 수 있습니다. <span class="badge">기존 문구 가리기</span>를 켜면 양식의 원래 글씨를 흰 바탕으로 덮습니다.</li>
+          <li><strong>겹침 순서(레이어)</strong>: 속성 패널의 <span class="badge">⤒ 맨 위로</span> <span class="badge">↑ 위</span> <span class="badge">↓ 아래</span> <span class="badge">⤓ 맨 아래</span>(또는 <span class="badge">Ctrl + ]</span> / <span class="badge">Ctrl + [</span>, Shift를 함께 누르면 맨 위·맨 아래)로 바꿉니다. 예: 도장을 맨 아래로 보내면 "(인)" 글자가 도장 위에 보입니다.</li>
+          <li><strong>크기(실물 mm)</strong>: 속성 패널에 <strong>실제 인쇄 크기</strong>를 mm로 입력할 수 있고, 도장 상자에 마우스를 올리면 <span class="badge">24.0 × 24.0 mm</span>처럼 실제 크기가 표시됩니다(인쇄에는 나오지 않음).</li>
+        </ul>
+
+        <h3 style="margin-top: 1.2rem;">도장·서명</h3>
+        <ul>
+          <li><strong>등록 (관리자)</strong>: <span class="badge">🔏 도장·서명 관리</span> → <span class="badge">+ 새 도장/서명</span>에서 이미지 파일을 고르거나 <span class="badge">Ctrl + V</span>로 붙여넣습니다. 흰 배경은 자동으로 투명해지며(기준값 슬라이더로 조절), 최대 10개까지 등록합니다.</li>
+          <li><strong>사용</strong>: <span class="badge">+ 도장·서명</span>으로 상자를 만들고 속성의 <strong>도장 선택</strong>에서 고릅니다. <strong>비율 유지</strong>가 기본으로 켜져 있어 찌그러지지 않으며, <strong>회전</strong>(슬라이더·숫자·<span class="badge">↺ -15°</span> <span class="badge">0°</span> <span class="badge">↻ +15°</span>)으로 기울일 수 있습니다.</li>
+          <li><strong>인쇄 시 숨김 (실제 날인용)</strong>: 체크하면 화면에서는 반투명하게 "인쇄 제외"로 보이고, 출력하면 도장 자리만 비어 종이에 실제 도장을 찍을 수 있습니다.</li>
+        </ul>
+
+        <h3 style="margin-top: 1.2rem;">AI 문구 제안 · 맞춤법</h3>
+        <figure class="guide-shot">
+          <img src="/img/guide/08-gongmun-ai.png" alt="AI 문구 제안 창: 주문사항 입력, 빠른 칩, 문체가 다른 후보 3개" loading="lazy">
+          <figcaption>AI 문구 제안 — 주문사항을 적으면 문체가 다른 후보 3개 중에서 골라 적용합니다.</figcaption>
+        </figure>
+        <ul>
+          <li>일반 글상자를 선택하면 <span class="badge">내용</span> 옆에 <span class="badge">✨ AI 제안</span>, <span class="badge">✔ 맞춤법</span> 버튼이 보입니다(사무실·관리자 로그인).</li>
+          <li><strong>AI 제안</strong>: <strong>주문사항</strong>(예: "더 공손하게, 2줄 이내")을 적거나 <span class="badge">공손하게</span> <span class="badge">간결하게</span> <span class="badge">공문체로</span> <span class="badge">자세하게</span>를 눌러 요청하면 후보 3개가 나옵니다. <span class="badge">적용</span>으로 바꾸고, 마음에 들지 않으면 <span class="badge">↶ 되돌리기</span>로 원래 글로 돌아갑니다. <strong>다른 글상자 내용 참고</strong>를 켜 두면 제목·수신 등을 참고해 더 맞는 문구가 나옵니다.</li>
+          <li><strong>맞춤법</strong>: 고칠 곳을 "원래 → 고친 말 (이유)"로 보여 주고 <span class="badge">모두 적용</span>으로 반영합니다.</li>
+          <li>AI는 날짜·수치·이름을 지어내지 않도록 되어 있어, 모르는 부분은 <span class="badge">○○</span>로 비워 둡니다. 꼭 확인 후 채워 주세요.</li>
+          <li>대시보드의 <strong>AI 설정</strong>(관리자, 작업일보 가져오기와 같은 설정)을 그대로 씁니다. 외부 AI 서비스를 쓰면 공문 문구가 그 서비스로 전송되며, LM Studio 같은 PC 내 AI를 쓰면 밖으로 나가지 않습니다.</li>
+        </ul>
+
+        <h3 style="margin-top: 1.2rem;">공문리스트 · 첨부 보관 · 엑셀</h3>
+        <figure class="guide-shot">
+          <img src="/img/guide/07-gongmun-list.png" alt="공문리스트: 상태 거르기 체크박스, 상태 칩, 첨부 관리 창" loading="lazy">
+          <figcaption>공문리스트 — 상태별로 걸러 보고, 공문마다 갑지·첨부·붙임 파일을 보관합니다.</figcaption>
+        </figure>
+        <ul>
+          <li><strong>상태</strong>: 공문마다 <span class="badge">작성중</span> / <span class="badge">대기</span> / <span class="badge">발송완료</span>를 눌러 바꿉니다. 발송완료로 바꾸면 발송일이 기록됩니다. 목록 위 체크박스로 보고 싶은 상태만 걸러 보며, 선택은 기억됩니다.</li>
+          <li><strong>첨부 보관</strong>: 공문의 <span class="badge">📎</span>을 눌러 갑지·첨부·붙임·기타 파일을 올립니다(PDF, JPG/PNG, HWP/HWPX, XLSX/XLS, DOCX/DOC, 파일당 100MB, 공문당 20개). 여러 개 선택·끌어 놓기가 되며, PDF·이미지는 새 탭에서 열립니다. 첨부는 공문을 다시 저장해도 그대로 유지되고, 공문을 삭제하면 함께 지워집니다. 새 공문은 먼저 저장해야 첨부할 수 있습니다.</li>
+          <li><strong>엑셀 내보내기</strong>: <span class="badge">⬇ 엑셀</span>을 누르면 현재 걸러진 목록이 <span class="badge">공문리스트_YYYYMMDD.xlsx</span>로 저장됩니다(문서번호, 시행일자, 제목, 상태, 발송일, 첨부, 작성자 등). 인터넷이 없어도 됩니다.</li>
+          <li><strong>출력</strong>: <span class="badge">인쇄 / PDF 출력</span>을 누르면 도장·양식 이미지를 다 불러온 뒤 인쇄 창이 열립니다(버튼에 "출력 준비 중…"이 잠깐 보임). 배지·안내 문구·선택 테두리는 종이에 나오지 않습니다.</li>
+        </ul>
+        <div class="callout callout-warning">
+          <strong>백업 안내</strong>: 공문 양식·작성본·도장·첨부는 데이터 폴더의 <span class="badge">gongmun/</span> 폴더에 저장되며, <strong>현재 자동 백업(<span class="badge">backup/</span>)에는 포함되지 않습니다.</strong> 중요한 첨부를 보관한다면 <span class="badge">gongmun/</span> 폴더를 주기적으로 따로 복사해 두세요.
+        </div>
       </div>
     </section>
 
