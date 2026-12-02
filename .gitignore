@@ -1,8 +1,13 @@
-# 런타임/개인 데이터 (저장소에 올리지 않음)
+# 런타임/민감 데이터 (공개 저장소에 올리지 않음)
 config.json
 data.json
 data.json.*
+ai-config.json
+devkey.json
+import-templates.json
+risk-stamps.json
 files/
+gongmun/
 backup/
 work.db
 work.db-wal
@@ -12,19 +17,8 @@ work.db*
 .tmp-*
 *.tmp-*
 node_modules/
-
 installer/Output/
 installer/runtime/
 
-# 개발자 전용 키(공개 금지)
-devkey.json
-
-# AI 가져오기 설정(API 키 포함) — 공개 금지
-ai-config.json
-import-templates.json
-
-# 공문 양식·작성본·도장·첨부(실데이터) — 공개 금지
-gongmun/
-
-# 실제 작업일보 샘플(인명 포함)
+# 실제 작업일보 샘플(인명 포함) — 저장소에 올리지 않음
 docs/samples/

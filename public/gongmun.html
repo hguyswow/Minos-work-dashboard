@@ -119,6 +119,19 @@
       flex-wrap: wrap;
     }
 
+    .chk-print-att {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      font-size: 0.85rem;
+      color: var(--sub);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .chk-print-att input {
+      cursor: pointer;
+    }
+
     .btn {
       display: inline-flex;
       align-items: center;
@@ -1286,6 +1299,51 @@
       .gongmun-box.box-mask {
         background: #ffffff !important;
       }
+
+      .print-attachments {
+        display: block !important;
+      }
+    }
+
+    /* [WD-107] 첨부 포함 인쇄: 화면에서는 항상 숨김, 인쇄 시에만 표시 */
+    .print-attachments {
+      display: none;
+    }
+
+    @media print {
+      .print-attachments .att-page {
+        page-break-before: always;
+        width: 210mm;
+        min-height: 297mm;
+        box-sizing: border-box;
+        padding: 10mm;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        background: #ffffff;
+      }
+
+      .print-attachments .att-title {
+        align-self: flex-start;
+        font-size: 11px;
+        color: #000;
+        margin-bottom: 4mm;
+      }
+
+      .print-attachments .att-page img {
+        max-width: 190mm;
+        max-height: 270mm;
+        object-fit: contain;
+      }
+
+      .print-attachments .att-notice {
+        justify-content: center;
+        align-items: center;
+        text-align: center;
+        font-size: 14px;
+        color: #000;
+        padding: 20mm;
+      }
     }
   </style>
   <style id="gongmun-page-style"></style>
@@ -1306,7 +1364,11 @@
       <button id="btn-auth-action" class="btn faint">로그인</button>
       <button id="btn-manage-stamps" class="btn faint" style="display: none;">🔏 도장·서명 관리</button>
       <button id="btn-new-template" class="btn faint" style="display: none;">+ 새 양식 등록</button>
+      <button id="btn-gongmun-transfer" class="btn faint" style="display: none;" title="다른 PC·서버로 공문 양식·도장·작성본 내보내기/가져오기">📦 공문 자료 옮기기</button>
       <button id="btn-new-doc" class="btn faint">+ 새 작성</button>
+      <label id="lbl-print-attachments" class="chk-print-att" title="첨부 파일(PDF·이미지)을 공문 뒤에 이어서 함께 인쇄합니다. 그 외 형식은 인쇄 대신 안내 문구가 나옵니다.">
+        <input type="checkbox" id="chk-print-attachments"> 첨부 포함
+      </label>
       <button id="btn-print" class="btn primary">🖨️ 인쇄 / PDF 출력</button>
       <button id="btn-save" class="btn primary">💾 저장</button>
     </div>
@@ -1356,6 +1418,8 @@
           <button id="btn-add-docno-box" class="btn faint" title="문서번호 상자 추가">+ 문서번호</button>
           <button id="btn-add-sitename-box" class="btn faint" title="현장명 상자 추가">+ 현장명</button>
           <button id="btn-add-stamp-box" class="btn faint">+ 도장·서명</button>
+          <button id="btn-add-image-box" class="btn faint">+ 이미지</button>
+          <input type="file" id="file-add-image" accept="image/*" style="display: none;">
           <button id="btn-doc-attachments" class="btn faint" title="현재 공문의 첨부 파일 관리">📎 첨부</button>
         </div>
         <div class="toolbar-group">
@@ -1465,13 +1529,19 @@
           </div>
 
           <div id="prop-stamp-group" class="prop-group" style="display: none;">
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-              <label class="prop-label" for="sel-stamp-id" style="margin-bottom: 0;">도장 선택</label>
-              <button id="btn-quick-manage-stamps" class="btn faint" style="font-size: 0.75rem; padding: 2px 6px; display: none;">도장 관리</button>
+            <div id="prop-stamp-select-wrap" style="display: flex; flex-direction: column; gap: 0.25rem;">
+              <div style="display: flex; justify-content: space-between; align-items: center;">
+                <label class="prop-label" for="sel-stamp-id" style="margin-bottom: 0;">도장 선택</label>
+                <button id="btn-quick-manage-stamps" class="btn faint" style="font-size: 0.75rem; padding: 2px 6px; display: none;">도장 관리</button>
+              </div>
+              <select id="sel-stamp-id" class="prop-select">
+                <option value="">(도장 없음)</option>
+              </select>
             </div>
-            <select id="sel-stamp-id" class="prop-select" style="margin-top: 0.25rem;">
-              <option value="">(도장 없음)</option>
-            </select>
+            <div id="prop-image-replace-wrap" style="display: none; justify-content: space-between; align-items: center; gap: 0.4rem;">
+              <span class="prop-label" style="margin-bottom: 0;">이미지 그림</span>
+              <button type="button" id="btn-replace-image" class="btn faint" style="font-size: 0.78rem; padding: 0.25rem 0.6rem;">🖼 그림 바꾸기</button>
+            </div>
             <label style="display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; cursor: pointer; margin-top: 0.4rem; user-select: none;">
               <input type="checkbox" id="chk-stamp-keep-ratio" checked>
               <span>비율 유지 (종횡비 고정)</span>
@@ -1491,7 +1561,7 @@
                 <button type="button" id="btn-rot-plus15" class="btn faint" style="flex: 1; font-size: 0.75rem; padding: 0.25rem;">↻ +15°</button>
               </div>
             </div>
-            <label style="display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; cursor: pointer; margin-top: 0.5rem; user-select: none;">
+            <label id="prop-stamp-print-hide-wrap" style="display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; cursor: pointer; margin-top: 0.5rem; user-select: none;">
               <input type="checkbox" id="chk-stamp-print-hide">
               <span>인쇄 시 숨김 (실제 도장 날인용)</span>
             </label>
@@ -1525,6 +1595,9 @@
       </div>
     </aside>
   </main>
+
+  <!-- 인쇄 시 첨부 포함용 숨김 영역 (화면에는 항상 display:none, @media print 에서만 표시) -->
+  <div id="print-attachments" class="print-attachments"></div>
 
   <!-- 숨겨진 파일 선택 인풋 (양식 배경 이미지/PDF) -->
   <input type="file" id="file-bg-input" accept="image/png,image/jpeg,application/pdf" style="display: none;">
@@ -1828,6 +1901,67 @@
       <div class="modal-footer">
         <button type="button" id="btn-apply-ai-spell" class="btn primary" style="display: none;">모두 적용</button>
         <button type="button" id="btn-cancel-ai-modal" class="btn faint">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 공문 자료 옮기기 (내보내기/가져오기) 모달 (WD-103) -->
+  <div id="modal-gongmun-transfer" class="modal-overlay" style="display: none;">
+    <div class="modal-card" style="max-width: 560px; width: 95%;">
+      <div class="modal-header">
+        <span style="font-weight: 600;">📦 공문 자료 옮기기</span>
+        <button id="btn-close-transfer-modal" class="btn faint" style="padding: 0.1rem 0.4rem;">✕</button>
+      </div>
+      <div class="modal-body" style="gap: 0.9rem;">
+        <div id="transfer-error-banner" style="display: none; padding: 0.5rem 0.65rem; border-radius: 0.375rem; background: var(--danger-soft); color: var(--danger); font-size: 0.82rem;"></div>
+
+        <!-- 1. 내보내기 -->
+        <div style="border: 1px solid var(--line); border-radius: 0.4rem; padding: 0.75rem; background: var(--card-sub); display: flex; flex-direction: column; gap: 0.5rem;">
+          <div style="font-weight: 600; font-size: 0.88rem; color: var(--ink);">1. 내보내기 (파일 하나로 저장)</div>
+          <div style="font-size: 0.78rem; color: var(--sub); line-height: 1.4;">
+            공문 양식, 도장, 작성본을 번들 파일(<code>.wdgongmun.json</code>)로 내보냅니다. (비밀번호·AI 키는 포함되지 않습니다)
+          </div>
+          <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.2rem;">
+            <label style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.82rem; cursor: pointer; user-select: none;">
+              <input type="checkbox" id="chk-export-att">
+              <span>첨부 파일 포함</span>
+            </label>
+            <button type="button" id="btn-run-export" class="btn primary">내보내기</button>
+          </div>
+        </div>
+
+        <!-- 2. 가져오기 -->
+        <div style="border: 1px solid var(--line); border-radius: 0.4rem; padding: 0.75rem; background: var(--card-sub); display: flex; flex-direction: column; gap: 0.55rem;">
+          <div style="font-weight: 600; font-size: 0.88rem; color: var(--ink);">2. 가져오기 (기존 자료와 합치기)</div>
+          <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+            <input type="file" id="file-import-bundle" accept=".json,.wdgongmun.json,application/json" style="max-width: 100%; font-size: 0.8rem;">
+          </div>
+
+          <!-- 미리보기 -->
+          <div id="import-preview-box" style="display: none; border: 1px solid var(--line); border-radius: 0.35rem; padding: 0.6rem; background: var(--card); font-size: 0.8rem; color: var(--ink); flex-direction: column; gap: 0.3rem;"></div>
+
+          <!-- 충돌 처리 모드 -->
+          <div style="display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.82rem;">
+            <label style="display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer;">
+              <input type="radio" name="import-mode" value="skip" checked>
+              <span>같은 항목은 건너뛰기 (기본, 기존 자료 보호)</span>
+            </label>
+            <label style="display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer;">
+              <input type="radio" name="import-mode" value="overwrite">
+              <span>같은 항목은 덮어쓰기</span>
+            </label>
+          </div>
+
+          <div style="display: flex; justify-content: flex-end;">
+            <button type="button" id="btn-run-import" class="btn primary" disabled>가져오기</button>
+          </div>
+
+          <!-- 결과 요약 -->
+          <div id="import-result-box" style="display: none; border: 1px solid var(--line); border-radius: 0.35rem; padding: 0.6rem; background: var(--card); font-size: 0.8rem; color: var(--ink); flex-direction: column; gap: 0.25rem;"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-cancel-transfer-modal" class="btn faint">닫기</button>
       </div>
     </div>
   </div>
@@ -2344,6 +2478,7 @@
       const actionBtn = document.getElementById('btn-auth-action');
       const adminLoginBtn = document.getElementById('btn-admin-login');
       const newTplBtn = document.getElementById('btn-new-template');
+      const transferBtn = document.getElementById('btn-gongmun-transfer');
       const manageStampsBtn = document.getElementById('btn-manage-stamps');
       const quickManageStampsBtn = document.getElementById('btn-quick-manage-stamps');
       const stampGroup = document.getElementById('prop-stamp-group');
@@ -2353,6 +2488,7 @@
         actionBtn.textContent = '로그아웃';
         if (adminLoginBtn) adminLoginBtn.style.display = 'none';
         newTplBtn.style.display = 'inline-flex';
+        if (transferBtn) transferBtn.style.display = 'inline-flex';
         if (manageStampsBtn) manageStampsBtn.style.display = 'inline-flex';
         if (quickManageStampsBtn) quickManageStampsBtn.style.display = 'inline-flex';
         stampGroup.style.display = 'flex';
@@ -2364,6 +2500,7 @@
           adminLoginBtn.onclick = () => openLoginModal('admin');
         }
         newTplBtn.style.display = 'none';
+        if (transferBtn) transferBtn.style.display = 'none';
         if (manageStampsBtn) manageStampsBtn.style.display = 'none';
         if (quickManageStampsBtn) quickManageStampsBtn.style.display = 'none';
         stampGroup.style.display = 'flex';
@@ -2372,6 +2509,7 @@
         actionBtn.textContent = '로그인';
         if (adminLoginBtn) adminLoginBtn.style.display = 'none';
         newTplBtn.style.display = 'none';
+        if (transferBtn) transferBtn.style.display = 'none';
         if (manageStampsBtn) manageStampsBtn.style.display = 'none';
         if (quickManageStampsBtn) quickManageStampsBtn.style.display = 'none';
         stampGroup.style.display = 'none';
@@ -2786,6 +2924,30 @@
       return null;
     }
 
+    // 이미지 상자 blob URL 및 크기 캐시 (WD-104)
+    const imageBlobUrlMap = new Map();
+    const imageMetaMap = new Map();
+    async function getImageBlobUrl(imageId) {
+      if (!imageId) return null;
+      if (imageBlobUrlMap.has(imageId)) {
+        return imageBlobUrlMap.get(imageId);
+      }
+      try {
+        const res = await fetch(withSitePrefix(`/api/gongmun/images/${imageId}`), {
+          headers: getAuthHeaders(),
+        });
+        if (res.ok) {
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          imageBlobUrlMap.set(imageId, url);
+          return url;
+        }
+      } catch (e) {
+        console.error('이미지 로드 오류:', e);
+      }
+      return null;
+    }
+
     // 용지 방향 인쇄 스타일 동적 갱신
     function updatePageOrientationStyle() {
       const isLandscape = S.currentTemplate && S.currentTemplate.orientation === 'landscape';
@@ -2995,6 +3157,46 @@
           boxEl.setAttribute('data-is-placeholder', 'true');
         }
         boxEl.appendChild(stampContainer);
+      } else if (b.kind === 'image') {
+        const imgContainer = el('div', { class: 'box-content-stamp' });
+        if (b.imageId) {
+          const rot = Number.isFinite(Number(b.rotation)) ? Math.round(Number(b.rotation)) : 0;
+          const img = el('img', {
+            alt: '이미지',
+            style: {
+              width: '100%',
+              height: '100%',
+              objectFit: 'contain',
+              pointerEvents: 'none',
+              userSelect: 'none',
+              transform: rot ? `rotate(${rot}deg)` : '',
+            }
+          });
+          img._imageLoadPromise = getImageBlobUrl(b.imageId).then((url) => {
+            if (url) {
+              img.src = url;
+              return waitImageLoaded(img, 5000).then((ok) => {
+                if (ok && img.naturalWidth > 0 && !imageMetaMap.has(b.imageId)) {
+                  imageMetaMap.set(b.imageId, { w: img.naturalWidth, h: img.naturalHeight });
+                }
+                return ok;
+              });
+            } else {
+              img.classList.add('stamp-load-failed');
+              imgContainer.replaceChildren(el('div', { class: 'box-content-stamp-placeholder gongmun-placeholder' }, '(이미지 없음)'));
+              boxEl.setAttribute('data-is-placeholder', 'true');
+              return false;
+            }
+          }).catch(() => {
+            img.classList.add('stamp-load-failed');
+            return false;
+          });
+          imgContainer.appendChild(img);
+        } else {
+          imgContainer.appendChild(el('div', { class: 'box-content-stamp-placeholder gongmun-placeholder' }, '(이미지 없음)'));
+          boxEl.setAttribute('data-is-placeholder', 'true');
+        }
+        boxEl.appendChild(imgContainer);
       } else {
         // 텍스트 글상자
         let displayText = '';
@@ -3131,6 +3333,12 @@
         selectBox(b.id);
         const sel = document.getElementById('sel-stamp-id');
         if (sel) sel.focus();
+        return;
+      }
+      if (b.kind === 'image') {
+        selectBox(b.id);
+        const btnRep = document.getElementById('btn-replace-image');
+        if (btnRep) btnRep.focus();
         return;
       }
 
@@ -3331,8 +3539,8 @@
           newH = dragInfo.origH - (newY - dragInfo.origY);
         }
 
-        // 종횡비 유지 (도장 상자 비율유지 켬 또는 Shift 키) (WD-93)
-        const keepRatio = (b.kind === 'stamp' && b.keepRatio !== false) || e.shiftKey;
+        // 종횡비 유지 (도장/이미지 상자 비율유지 켬 또는 Shift 키) (WD-93/WD-104)
+        const keepRatio = ((b.kind === 'stamp' || b.kind === 'image') && b.keepRatio !== false) || e.shiftKey;
         if (keepRatio && dragInfo.aspectPx > 0) {
           const pageW = dragInfo.pageWidth;
           const pageH = dragInfo.pageHeight;
@@ -3458,12 +3666,25 @@
       const chkPrintHide = document.getElementById('chk-stamp-print-hide');
       const quickManageStampsBtn = document.getElementById('btn-quick-manage-stamps');
 
-      if (b.kind === 'stamp') {
+      const stampSelectWrap = document.getElementById('prop-stamp-select-wrap');
+      const imgReplaceWrap = document.getElementById('prop-image-replace-wrap');
+      const printHideWrap = document.getElementById('prop-stamp-print-hide-wrap');
+
+      if (b.kind === 'stamp' || b.kind === 'image') {
         stampGroup.style.display = (S.user.isOffice || S.user.isAdmin) ? 'flex' : 'none';
-        selStamp.value = b.stampId || '';
+        if (b.kind === 'stamp') {
+          if (stampSelectWrap) stampSelectWrap.style.display = 'flex';
+          if (imgReplaceWrap) imgReplaceWrap.style.display = 'none';
+          if (printHideWrap) printHideWrap.style.display = 'flex';
+          selStamp.value = b.stampId || '';
+          if (chkPrintHide) chkPrintHide.checked = Boolean(b.printHide);
+          if (quickManageStampsBtn) quickManageStampsBtn.style.display = S.user.isAdmin ? 'inline-flex' : 'none';
+        } else {
+          if (stampSelectWrap) stampSelectWrap.style.display = 'none';
+          if (imgReplaceWrap) imgReplaceWrap.style.display = 'flex';
+          if (printHideWrap) printHideWrap.style.display = 'none';
+        }
         if (chkKeepRatio) chkKeepRatio.checked = (b.keepRatio !== false);
-        if (chkPrintHide) chkPrintHide.checked = Boolean(b.printHide);
-        if (quickManageStampsBtn) quickManageStampsBtn.style.display = S.user.isAdmin ? 'inline-flex' : 'none';
 
         const rot = Number.isFinite(Number(b.rotation)) ? Math.max(-180, Math.min(180, Math.round(Number(b.rotation)))) : 0;
         const inpRot = document.getElementById('inp-stamp-rotation');
@@ -3631,12 +3852,17 @@
       const inpWMm = document.getElementById('inp-box-w-mm');
       const inpHMm = document.getElementById('inp-box-h-mm');
 
-      const keepRatio = (b.kind === 'stamp' && b.keepRatio !== false);
+      const keepRatio = ((b.kind === 'stamp' || b.kind === 'image') && b.keepRatio !== false);
       let curRatioHW = (b.h * hMm) / Math.max(0.1, b.w * wMm);
-      if (keepRatio && b.stampId) {
+      if (keepRatio && b.kind === 'stamp' && b.stampId) {
         const st = S.stamps.find((s) => s.id === b.stampId);
         if (st && st.w && st.h) {
           curRatioHW = st.h / st.w;
+        }
+      } else if (keepRatio && b.kind === 'image' && b.imageId) {
+        const meta = imageMetaMap.get(b.imageId);
+        if (meta && meta.w && meta.h) {
+          curRatioHW = meta.h / meta.w;
         }
       }
 
@@ -3685,7 +3911,7 @@
     // 도장 이미지 회전 적용 (WD-95)
     function setStampRotation(deg) {
       const b = S.boxes.find((box) => box.id === S.selectedBoxId);
-      if (!b || b.kind !== 'stamp') return;
+      if (!b || (b.kind !== 'stamp' && b.kind !== 'image')) return;
       let val = Number(deg);
       if (!Number.isFinite(val)) val = 0;
       val = Math.max(-180, Math.min(180, Math.round(val)));
@@ -3934,7 +4160,7 @@
       if (chkKeepRatio) {
         chkKeepRatio.addEventListener('change', (e) => {
           const b = S.boxes.find((box) => box.id === S.selectedBoxId);
-          if (b && b.kind === 'stamp') {
+          if (b && (b.kind === 'stamp' || b.kind === 'image')) {
             b.keepRatio = e.target.checked;
           }
         });
@@ -3967,12 +4193,12 @@
       if (rangeRot) rangeRot.addEventListener('input', (e) => setStampRotation(e.target.value));
       if (btnRotMinus15) btnRotMinus15.onclick = () => {
         const b = S.boxes.find((box) => box.id === S.selectedBoxId);
-        if (b && b.kind === 'stamp') setStampRotation((b.rotation || 0) - 15);
+        if (b && (b.kind === 'stamp' || b.kind === 'image')) setStampRotation((b.rotation || 0) - 15);
       };
       if (btnRotReset) btnRotReset.onclick = () => setStampRotation(0);
       if (btnRotPlus15) btnRotPlus15.onclick = () => {
         const b = S.boxes.find((box) => box.id === S.selectedBoxId);
-        if (b && b.kind === 'stamp') setStampRotation((b.rotation || 0) + 15);
+        if (b && (b.kind === 'stamp' || b.kind === 'image')) setStampRotation((b.rotation || 0) + 15);
       };
 
       // 레이어 순서 버튼 (WD-95)
@@ -4112,7 +4338,7 @@
 
           const stampImgs = Array.from(document.querySelectorAll('#box-layer .gongmun-box:not(.box-print-hide) .box-content-stamp img'));
           for (const img of stampImgs) {
-            const p = img._stampLoadPromise ? img._stampLoadPromise : waitImageLoaded(img, 5000);
+            const p = img._stampLoadPromise || img._imageLoadPromise || waitImageLoaded(img, 5000);
             waitTasks.push(
               p.then((ok) => {
                 const loaded = Boolean(ok) && img.complete && img.naturalWidth > 0;
@@ -4131,6 +4357,15 @@
             if (!confirm('도장 이미지를 불러오지 못했습니다. 그래도 출력할까요?')) {
               return;
             }
+          }
+
+          const chkAtt = document.getElementById('chk-print-attachments');
+          const atts = (S.currentDoc && Array.isArray(S.currentDoc.attachments)) ? S.currentDoc.attachments : [];
+          if (chkAtt && chkAtt.checked && atts.length > 0) {
+            if (btnPrint) btnPrint.textContent = '첨부 파일 준비 중…';
+            await buildAttachmentPrintPages(S.currentDoc.id, atts);
+          } else {
+            document.getElementById('print-attachments').replaceChildren();
           }
 
           window.print();
@@ -4394,6 +4629,91 @@
           saveAiContextPref();
         });
       }
+
+      // 공문 자료 옮기기 이벤트 (WD-103)
+      const btnTransfer = document.getElementById('btn-gongmun-transfer');
+      const btnCloseTransfer = document.getElementById('btn-close-transfer-modal');
+      const btnCancelTransfer = document.getElementById('btn-cancel-transfer-modal');
+      const btnRunExport = document.getElementById('btn-run-export');
+      const fileImportBundle = document.getElementById('file-import-bundle');
+      const btnRunImport = document.getElementById('btn-run-import');
+
+      if (btnTransfer) btnTransfer.onclick = openTransferModal;
+      if (btnCloseTransfer) btnCloseTransfer.onclick = closeTransferModal;
+      if (btnCancelTransfer) btnCancelTransfer.onclick = closeTransferModal;
+      if (btnRunExport) btnRunExport.onclick = runGongmunExport;
+      if (fileImportBundle) fileImportBundle.addEventListener('change', handleImportFileSelect);
+      if (btnRunImport) btnRunImport.onclick = runGongmunImport;
+
+      // 이미지 상자 추가·교체·끌어다놓기·붙여넣기 (WD-104)
+      let pendingReplaceImageBoxId = null;
+      const btnAddImg = document.getElementById('btn-add-image-box');
+      const btnRepImg = document.getElementById('btn-replace-image');
+      const fileAddImg = document.getElementById('file-add-image');
+      if (btnAddImg && fileAddImg) {
+        btnAddImg.onclick = () => {
+          if (!S.user.isOffice && !S.user.isAdmin) { openLoginModal(); return; }
+          pendingReplaceImageBoxId = null;
+          fileAddImg.value = '';
+          fileAddImg.click();
+        };
+      }
+      if (btnRepImg && fileAddImg) {
+        btnRepImg.onclick = () => {
+          if (!S.user.isOffice && !S.user.isAdmin) { openLoginModal(); return; }
+          pendingReplaceImageBoxId = S.selectedBoxId || null;
+          fileAddImg.value = '';
+          fileAddImg.click();
+        };
+      }
+      if (fileAddImg) {
+        fileAddImg.addEventListener('change', async (e) => {
+          const f = e.target.files && e.target.files[0];
+          const repId = pendingReplaceImageBoxId;
+          pendingReplaceImageBoxId = null;
+          if (f) await processAndUploadImageFile(f, repId);
+        });
+      }
+
+      const canvasVp = document.getElementById('canvas-viewport');
+      if (canvasVp) {
+        canvasVp.addEventListener('dragover', (e) => {
+          if (!S.user.isOffice && !S.user.isAdmin) return;
+          if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+            e.preventDefault();
+          }
+        });
+        canvasVp.addEventListener('drop', async (e) => {
+          if (!S.user.isOffice && !S.user.isAdmin) return;
+          const files = e.dataTransfer && e.dataTransfer.files;
+          if (!files || files.length === 0) return;
+          const imgFile = Array.from(files).find((f) => f.type && f.type.startsWith('image/'));
+          if (imgFile) {
+            e.preventDefault();
+            await processAndUploadImageFile(imgFile, null);
+          }
+        });
+      }
+
+      document.addEventListener('paste', async (e) => {
+        if (!S.user.isOffice && !S.user.isAdmin) return;
+        const active = document.activeElement;
+        if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT' || active.isContentEditable)) {
+          return;
+        }
+        const items = e.clipboardData && e.clipboardData.items;
+        if (!items) return;
+        for (const it of items) {
+          if (it.kind === 'file' && it.type && it.type.startsWith('image/')) {
+            const f = it.getAsFile();
+            if (f) {
+              e.preventDefault();
+              await processAndUploadImageFile(f, null);
+              break;
+            }
+          }
+        }
+      });
       document.querySelectorAll('[data-ai-chip]').forEach((chipBtn) => {
         chipBtn.addEventListener('click', () => {
           const inp = document.getElementById('inp-ai-instruction');
@@ -5424,6 +5744,69 @@
       }
     }
 
+    // [WD-107] 첨부 포함 인쇄: PDF·이미지는 실제로 쪽을 그려 인쇄, 그 외 형식은 안내 문구
+    const ATT_PRINTABLE_IMG_EXTS = new Set(['.jpg', '.jpeg', '.png']);
+
+    function blobToDataUrl(blob) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('파일을 읽지 못했습니다.'));
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    async function fetchAttachmentBlob(docId, attId) {
+      const url = withSitePrefix(`/api/gongmun/docs/${docId}/attachments/${attId}?inline=1`);
+      const headers = {};
+      if (S.adminToken) headers['Authorization'] = `Bearer ${S.adminToken}`;
+      const res = await fetch(url, { headers });
+      if (!res.ok) throw new Error('첨부 파일을 불러오지 못했습니다 (' + res.status + ')');
+      return res.blob();
+    }
+
+    function buildAttImagePage(title, dataUrl) {
+      return el('div', { class: 'att-page' },
+        el('div', { class: 'att-title' }, title),
+        el('img', { src: dataUrl, alt: title })
+      );
+    }
+
+    function buildAttNoticePage(att, reason) {
+      const ext = (att.ext || '').replace('.', '').toUpperCase();
+      return el('div', { class: 'att-page att-notice' },
+        reason || `[${att.name}] (${ext}) 형식은 화면에서 바로 인쇄할 수 없습니다. 첨부 관리에서 파일을 열어 별도로 인쇄해 주세요.`
+      );
+    }
+
+    async function buildAttachmentPrintPages(docId, attachments) {
+      const container = document.getElementById('print-attachments');
+      container.replaceChildren();
+      for (const att of attachments) {
+        const ext = (att.ext || '').toLowerCase();
+        try {
+          if (ext === '.pdf') {
+            const blob = await fetchAttachmentBlob(docId, att.id);
+            const buf = await blob.arrayBuffer();
+            const pdfDoc = await window.pdfjsLib.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise;
+            for (let i = 1; i <= pdfDoc.numPages; i++) {
+              const dataUrl = await renderPdfPageToDataUrl(pdfDoc, i);
+              const title = pdfDoc.numPages > 1 ? `${att.name} (${i}/${pdfDoc.numPages}쪽)` : att.name;
+              container.appendChild(buildAttImagePage(title, dataUrl));
+            }
+          } else if (ATT_PRINTABLE_IMG_EXTS.has(ext)) {
+            const blob = await fetchAttachmentBlob(docId, att.id);
+            const dataUrl = await blobToDataUrl(blob);
+            container.appendChild(buildAttImagePage(att.name, dataUrl));
+          } else {
+            container.appendChild(buildAttNoticePage(att));
+          }
+        } catch (err) {
+          container.appendChild(buildAttNoticePage(att, `[${att.name}] 을(를) 불러오지 못해 인쇄에서 제외되었습니다 (${err.message}).`));
+        }
+      }
+    }
+
     async function changeAttachmentCategory(docId, attId, category) {
       const res = await apiFetch(`/api/gongmun/docs/${docId}/attachments/${attId}`, {
         method: 'PATCH',
@@ -5749,7 +6132,385 @@
       closeAiModal();
     }
 
+    // ==========================================
+    // 공문 자료 옮기기 (내보내기/가져오기, WD-103)
+    // ==========================================
+    let pendingImportBundleRaw = '';
+    let pendingImportBundleObj = null;
+
+    function openTransferModal() {
+      if (!S.user.isAdmin) {
+        alert('관리자 로그인 후 이용할 수 있습니다.');
+        return;
+      }
+      const errEl = document.getElementById('transfer-error-banner');
+      const prevEl = document.getElementById('import-preview-box');
+      const resEl = document.getElementById('import-result-box');
+      const fileInp = document.getElementById('file-import-bundle');
+      const btnImp = document.getElementById('btn-run-import');
+      const chkAtt = document.getElementById('chk-export-att');
+
+      if (errEl) errEl.style.display = 'none';
+      if (prevEl) { prevEl.style.display = 'none'; prevEl.replaceChildren(); }
+      if (resEl) { resEl.style.display = 'none'; resEl.replaceChildren(); }
+      if (fileInp) fileInp.value = '';
+      if (btnImp) btnImp.disabled = true;
+      if (chkAtt) chkAtt.checked = false;
+      pendingImportBundleRaw = '';
+      pendingImportBundleObj = null;
+
+      const skipRadio = document.querySelector('input[name="import-mode"][value="skip"]');
+      if (skipRadio) skipRadio.checked = true;
+
+      const modal = document.getElementById('modal-gongmun-transfer');
+      if (modal) modal.style.display = 'flex';
+    }
+
+    function closeTransferModal() {
+      const modal = document.getElementById('modal-gongmun-transfer');
+      if (modal) modal.style.display = 'none';
+    }
+
+    async function runGongmunExport() {
+      const errEl = document.getElementById('transfer-error-banner');
+      const btn = document.getElementById('btn-run-export');
+      const withAtt = Boolean(document.getElementById('chk-export-att')?.checked);
+      if (errEl) errEl.style.display = 'none';
+
+      const origText = btn ? btn.textContent : '내보내기';
+      if (btn) { btn.disabled = true; btn.textContent = '내보내는 중...'; }
+      try {
+        const res = await fetch(withSitePrefix(`/api/gongmun/export?att=${withAtt ? '1' : '0'}`), {
+          headers: getAuthHeaders(),
+        });
+        if (!res.ok) {
+          let msg = `내보내기 실패 (${res.status})`;
+          try {
+            const j = await res.json();
+            if (j && j.error) msg = j.error;
+          } catch { }
+          if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; }
+          return;
+        }
+
+        const cd = res.headers.get('Content-Disposition') || '';
+        const m = /filename="([^"]+)"/.exec(cd);
+        const filename = m ? m[1] : `gongmun-export.wdgongmun.json`;
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch (err) {
+        if (errEl) {
+          errEl.textContent = '내보내기 중 네트워크 오류가 발생했습니다: ' + (err?.message || '');
+          errEl.style.display = 'block';
+        }
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = origText; }
+      }
+    }
+
+    function computeBundlePreview(bundle) {
+      const tpls = Array.isArray(bundle.templates) ? bundle.templates : [];
+      const docs = Array.isArray(bundle.docs) ? bundle.docs : [];
+      const stamps = Array.isArray(bundle.stamps) ? bundle.stamps : [];
+      let attCount = 0;
+      for (const d of docs) {
+        if (d && Array.isArray(d.attachments)) attCount += d.attachments.length;
+      }
+      const filesObj = (bundle.files && typeof bundle.files === 'object') ? bundle.files : {};
+      const imgCount = Object.keys(filesObj).filter((k) => k.startsWith('img/')).length;
+
+      const existTplIds = new Set((S.templates || []).map((x) => x.id));
+      const existDocIds = new Set((S.docs || []).map((x) => x.id));
+      const existStampIds = new Set((S.stamps || []).map((x) => x.id));
+
+      return {
+        exportedAt: bundle.exportedAt ? String(bundle.exportedAt).slice(0, 19).replace('T', ' ') : '-',
+        siteName: bundle.siteName || '(미지정)',
+        tplCount: tpls.length,
+        docCount: docs.length,
+        stampCount: stamps.length,
+        attCount,
+        imgCount,
+        dupTpl: tpls.filter((x) => x && existTplIds.has(x.id)).length,
+        dupDoc: docs.filter((x) => x && existDocIds.has(x.id)).length,
+        dupStamp: stamps.filter((x) => x && existStampIds.has(x.id)).length,
+      };
+    }
+
+    async function handleImportFileSelect(e) {
+      const file = e.target.files && e.target.files[0];
+      const errEl = document.getElementById('transfer-error-banner');
+      const prevEl = document.getElementById('import-preview-box');
+      const resEl = document.getElementById('import-result-box');
+      const btnImp = document.getElementById('btn-run-import');
+
+      if (errEl) errEl.style.display = 'none';
+      if (resEl) { resEl.style.display = 'none'; resEl.replaceChildren(); }
+      if (prevEl) { prevEl.style.display = 'none'; prevEl.replaceChildren(); }
+      if (btnImp) btnImp.disabled = true;
+      pendingImportBundleRaw = '';
+      pendingImportBundleObj = null;
+
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        if (!parsed || parsed.format !== 'wd-gongmun-bundle' || parsed.version !== 1 ||
+            !Array.isArray(parsed.templates) || !Array.isArray(parsed.docs) || !Array.isArray(parsed.stamps)) {
+          if (errEl) {
+            errEl.textContent = '유효한 공문 번들 파일(.wdgongmun.json)이 아닙니다.';
+            errEl.style.display = 'block';
+          }
+          return;
+        }
+        pendingImportBundleRaw = text;
+        pendingImportBundleObj = parsed;
+        const p = computeBundlePreview(parsed);
+        if (prevEl) {
+          prevEl.replaceChildren(
+            el('div', { style: { fontWeight: '600' } }, `미리보기 — 현장: ${p.siteName} (${p.exportedAt})`),
+            el('div', {}, `번들 내용: 양식 ${p.tplCount}개, 작성본 ${p.docCount}개, 도장 ${p.stampCount}개, 이미지 ${p.imgCount}개, 첨부 ${p.attCount}개`),
+            el('div', { style: { color: 'var(--sub)' } }, `현재 서버와 겹치는 ID: 양식 ${p.dupTpl}개, 작성본 ${p.dupDoc}개, 도장 ${p.dupStamp}개`)
+          );
+          prevEl.style.display = 'flex';
+        }
+        if (btnImp) btnImp.disabled = false;
+      } catch {
+        if (errEl) {
+          errEl.textContent = '파일을 JSON으로 읽을 수 없습니다.';
+          errEl.style.display = 'block';
+        }
+      }
+    }
+
+    async function runGongmunImport() {
+      if (!pendingImportBundleRaw || !pendingImportBundleObj) return;
+      const modeEl = document.querySelector('input[name="import-mode"]:checked');
+      const mode = modeEl ? modeEl.value : 'skip';
+      if (mode === 'overwrite') {
+        if (!confirm('같은 ID의 기존 양식·작성본·도장이 덮어써집니다. 계속하시겠습니까?')) {
+          return;
+        }
+      }
+
+      const errEl = document.getElementById('transfer-error-banner');
+      const resEl = document.getElementById('import-result-box');
+      const btn = document.getElementById('btn-run-import');
+      if (errEl) errEl.style.display = 'none';
+      if (resEl) { resEl.style.display = 'none'; resEl.replaceChildren(); }
+
+      const origText = btn ? btn.textContent : '가져오기';
+      if (btn) { btn.disabled = true; btn.textContent = '가져오는 중...'; }
+      try {
+        const res = await fetch(withSitePrefix(`/api/gongmun/import?mode=${encodeURIComponent(mode)}`), {
+          method: 'POST',
+          headers: getAuthHeaders(),
+          body: pendingImportBundleRaw,
+        });
+        let data = null;
+        try { data = await res.json(); } catch { }
+        if (!res.ok || !data || !data.ok) {
+          if (errEl) {
+            errEl.textContent = (data && data.error) ? data.error : `가져오기 실패 (${res.status})`;
+            errEl.style.display = 'block';
+          }
+          return;
+        }
+
+        const a = data.added || {};
+        const sk = data.skipped || {};
+        const ov = data.overwritten || {};
+        const warns = Array.isArray(data.warnings) ? data.warnings : [];
+
+        if (resEl) {
+          resEl.replaceChildren(
+            el('div', { style: { fontWeight: '600', color: 'var(--primary)' } }, '가져오기 완료'),
+            el('div', {}, `추가: 양식 ${a.templates || 0}, 작성본 ${a.docs || 0}, 도장 ${a.stamps || 0}, 이미지 ${a.images || 0}, 첨부 ${a.attachments || 0}`),
+            el('div', {}, `건너뜀: 양식 ${sk.templates || 0}, 작성본 ${sk.docs || 0}, 도장 ${sk.stamps || 0}, 이미지 ${sk.images || 0}`),
+            el('div', {}, `덮어씀: 양식 ${ov.templates || 0}, 작성본 ${ov.docs || 0}, 도장 ${ov.stamps || 0}, 첨부 ${ov.attachments || 0}`)
+          );
+          if (warns.length > 0) {
+            resEl.appendChild(el('div', { style: { color: 'var(--danger)', marginTop: '0.2rem' } }, `경고 (${warns.length}건): ${warns.slice(0, 3).join(' / ')}`));
+          }
+          resEl.style.display = 'flex';
+        }
+
+        await loadAllData();
+      } catch (err) {
+        if (errEl) {
+          errEl.textContent = '가져오기 중 오류가 발생했습니다: ' + (err?.message || '');
+          errEl.style.display = 'block';
+        }
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = origText; }
+      }
+    }
+
+    // ==========================================
+    // 공문 이미지 상자 업로드·축소·추가 (WD-104)
+    // ==========================================
+    async function processAndUploadImageFile(file, replaceBoxId = null) {
+      if (!file) return null;
+      try {
+        const imgUrl = URL.createObjectURL(file);
+        let imgEl;
+        try {
+          imgEl = await new Promise((resolve, reject) => {
+            const im = new Image();
+            im.onload = () => resolve(im);
+            im.onerror = () => reject(new Error('이미지를 읽을 수 없습니다.'));
+            im.src = imgUrl;
+          });
+        } finally {
+          URL.revokeObjectURL(imgUrl);
+        }
+
+        const origW = imgEl.naturalWidth || imgEl.width;
+        const origH = imgEl.naturalHeight || imgEl.height;
+        if (!origW || !origH) {
+          alert('유효한 이미지 크기를 확인할 수 없습니다.');
+          return null;
+        }
+
+        // 긴 변 2400px 초과 시 축소
+        const MAX_DIM = 2400;
+        let targetW = origW;
+        let targetH = origH;
+        if (origW > MAX_DIM || origH > MAX_DIM) {
+          if (origW >= origH) {
+            targetW = MAX_DIM;
+            targetH = Math.max(1, Math.round(origH * (MAX_DIM / origW)));
+          } else {
+            targetH = MAX_DIM;
+            targetW = Math.max(1, Math.round(origW * (MAX_DIM / origH)));
+          }
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(imgEl, 0, 0, targetW, targetH);
+
+        // 투명 픽셀 존재 여부 확인 -> 있으면 PNG, 없으면 JPEG 0.9
+        let hasAlpha = false;
+        const imgData = ctx.getImageData(0, 0, targetW, targetH).data;
+        for (let i = 3; i < imgData.length; i += 4) {
+          if (imgData[i] < 255) {
+            hasAlpha = true;
+            break;
+          }
+        }
+
+        const outMime = hasAlpha ? 'image/png' : 'image/jpeg';
+        const outBlob = await new Promise((resolve) => canvas.toBlob(resolve, outMime, hasAlpha ? undefined : 0.9));
+        if (!outBlob) {
+          alert('이미지 변환에 실패했습니다.');
+          return null;
+        }
+        if (outBlob.size > 5 * 1024 * 1024) {
+          alert('이미지가 너무 큽니다(5MB 초과). 해상도를 줄여서 다시 시도하세요.');
+          return null;
+        }
+
+        const headers = getAuthHeaders();
+        delete headers['Content-Type'];
+        headers['Content-Type'] = outMime;
+
+        const res = await fetch(withSitePrefix('/api/gongmun/images'), {
+          method: 'POST',
+          headers,
+          body: outBlob,
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data || !data.ok || !data.imageId) {
+          alert('이미지 업로드 실패: ' + ((data && data.error) || res.status));
+          return null;
+        }
+
+        const imageId = data.imageId;
+        const finalW = data.w || targetW;
+        const finalH = data.h || targetH;
+        imageMetaMap.set(imageId, { w: finalW, h: finalH });
+
+        const pageEl = document.getElementById('a4-page');
+        const pageW = (pageEl && pageEl.clientWidth) ? pageEl.clientWidth : 794;
+        const pageH = (pageEl && pageEl.clientHeight) ? pageEl.clientHeight : 1123;
+
+        if (replaceBoxId) {
+          const existing = S.boxes.find((bx) => bx.id === replaceBoxId && bx.kind === 'image');
+          if (existing) {
+            existing.imageId = imageId;
+            if (existing.keepRatio !== false && finalW > 0 && finalH > 0) {
+              const curPxW = existing.w * pageW;
+              const newH = Math.max(0.02, Math.min(1 - existing.y, (curPxW * (finalH / finalW)) / pageH));
+              existing.h = Math.round(newH * 10000) / 10000;
+            }
+            renderCanvas();
+            renderProps();
+            return existing;
+          }
+        }
+
+        if (S.boxes.length >= 60) {
+          alert('글상자는 최대 60개까지 설정 가능합니다.');
+          return null;
+        }
+
+        let boxW = Math.min(0.6, finalW / pageW);
+        boxW = Math.max(0.05, Math.round(boxW * 10000) / 10000);
+        let boxH = ((boxW * pageW) * (finalH / finalW)) / pageH;
+        if (boxH > 0.85) {
+          boxH = 0.85;
+          boxW = Math.max(0.05, ((boxH * pageH) * (finalW / finalH)) / pageW);
+        }
+        boxW = Math.round(boxW * 10000) / 10000;
+        boxH = Math.max(0.02, Math.round(boxH * 10000) / 10000);
+
+        const newBox = {
+          id: 'box-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+          kind: 'image',
+          x: Math.round(((1 - boxW) / 2) * 10000) / 10000,
+          y: Math.round(((1 - boxH) / 2) * 10000) / 10000,
+          w: boxW,
+          h: boxH,
+          text: '',
+          fontSize: 12,
+          bold: false,
+          align: 'left',
+          lineHeight: 1.4,
+          mask: false,
+          auto: null,
+          dateFormat: null,
+          dateValue: null,
+          docNoValue: null,
+          stampId: null,
+          imageId,
+          keepRatio: true,
+          rotation: 0,
+          printHide: false,
+        };
+        S.boxes.push(newBox);
+        renderCanvas();
+        selectBox(newBox.id);
+        return newBox;
+      } catch (err) {
+        alert('이미지 처리 중 오류가 발생했습니다: ' + (err?.message || ''));
+        return null;
+      }
+    }
+
     // 디버깅 및 자동화 노출
+    window.processAndUploadImageFile = processAndUploadImageFile;
+    window.openTransferModal = openTransferModal;
+    window.closeTransferModal = closeTransferModal;
     window.openStampsModal = openStampsModal;
     window.closeStampsModal = closeStampsModal;
     window.renderStampsModalList = renderStampsModalList;

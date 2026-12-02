@@ -505,6 +505,91 @@ body.printing .sec-body{
   }
 }
 
+/* [WD-109] 위험성평가표 인쇄 (dayrep doc5 TBM 일지 양식 그대로 재현) */
+.print-risk{display:none}
+@media print{
+  body.printing-risk header,body.printing-risk #banner,body.printing-risk main,
+  body.printing-risk #conn-info,body.printing-risk #brand-footer,body.printing-risk #toast,
+  body.printing-risk #datalists{display:none !important}
+  body.printing-risk .print-risk{display:flex !important}
+}
+/* WD-111: 아래 .pr-* 규칙은 실제 인쇄본(.print-risk)과 출력 전 미리보기(.pr-preview-page) 양쪽에 공용으로 적용됨 */
+.print-risk,.pr-preview-page{flex-direction:column;min-height:277mm;color:#000;font-family:inherit;box-sizing:border-box}
+.pr-preview-page{display:flex;background:#fff}
+.pr-top,.pr-risk-table,.pr-worker-table,.pr-eduform{flex:0 0 auto}
+.pr-top{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:2mm}
+.pr-top-left{flex:1;padding-right:8mm}
+.pr-title2{text-align:center;font-size:18pt;font-weight:700;margin-bottom:4mm;letter-spacing:2px}
+.pr-meta{display:flex;flex-direction:column;gap:1.5mm;font-size:9.5pt;font-weight:600}
+.pr-meta-row{display:flex;align-items:center;gap:6px}
+.pr-meta-label{min-width:90px;white-space:pre}
+.pr-sign-table{width:56mm;flex-shrink:0;border-collapse:collapse;border:1.5px solid #000;font-size:8.5pt}
+.pr-sign-table th,.pr-sign-table td{border:1px solid #000;text-align:center;vertical-align:middle;padding:2px}
+.pr-sign-table th{background:#f1f5f9 !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.pr-sign-div{width:11mm}
+.pr-stamp-cell{height:14mm;width:22.5mm}
+.pr-stamp-img{max-width:13mm;max-height:12mm;object-fit:contain;display:block;margin:0 auto}
+.pr-submit-note{font-size:8pt;color:#b91c1c;height:5.5mm}
+.pr-risk-table{width:100%;border-collapse:collapse;table-layout:fixed;border:1.5px solid #000;font-size:8.5pt;margin-bottom:0}
+.pr-risk-table th,.pr-risk-table td{border:1px solid #000;padding:2px 3px;vertical-align:middle;overflow-wrap:break-word}
+.pr-risk-table th{font-weight:600;text-align:center;white-space:pre-line}
+.pr-section-cell{text-align:center;font-weight:700}
+.pr-no{text-align:center;font-weight:700}
+.pr-lvl{text-align:center;font-size:9.5pt}
+.pr-banner{font-weight:700;font-size:9pt;padding-left:6px !important}
+.pr-worker-table{width:100%;border-collapse:collapse;table-layout:fixed;border:1.5px solid #000;font-size:8.5pt}
+.pr-worker-table th,.pr-worker-table td{border:1px solid #000;padding:1px 2px;vertical-align:middle;text-align:center;height:6.2mm}
+.pr-sign-empty{height:6.2mm}
+.pr-opinion-box{flex:1 1 auto;min-height:26mm;border:1.5px solid #000;border-top:none;padding:4px 6px;box-sizing:border-box}
+.pr-opinion-title{font-weight:700;font-size:8.8pt;margin-bottom:2px}
+.pr-eduform{margin-top:2mm}
+.pr-sec-label{font-weight:700;font-size:10pt;margin:2mm 0 1mm}
+.pr-edu-table{width:100%;border-collapse:collapse;table-layout:fixed;border:1.5px solid #000;font-size:9pt;margin-bottom:2mm}
+.pr-edu-table td{border:1px solid #000;padding:2mm 3mm;vertical-align:middle}
+.pr-edu-no{width:9mm;text-align:center;background:#bfdbfe !important;font-weight:700;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.pr-edu-text{background:#fff !important;font-weight:600;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.pr-acc-table{width:100%;border-collapse:collapse;border:1.5px solid #000;font-size:9pt;table-layout:fixed}
+.pr-acc-table th,.pr-acc-table td{border:1px solid #000;padding:3mm 1mm;text-align:center}
+.pr-acc-table th{background:#f1f5f9 !important;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-weight:600}
+.pr-acc-table td{font-size:8pt;color:#64748b}
+.pr-acc-table .pr-acc-check{display:block;font-size:13pt;font-weight:700;color:#000}
+.pr-acc-table .pr-acc-hint{display:block;font-size:7.5pt;color:#64748b}
+.pr-acc-cell-clickable{cursor:pointer;transition:background-color .1s}
+.pr-acc-cell-clickable:hover{background:#eff6ff !important}
+.pr-dbl-editable{cursor:text;transition:background-color .1s}
+.pr-dbl-editable:hover{background:#fef9c3 !important}
+
+/* WD-111: 출력 전 미리보기 (축소된 A4 페이지) + 표 넓이/줄수 조정 컨트롤 — 화면 전용 */
+/* WD-112: 설정(좌) · 미리보기(우) 2열 분리 — 확대해도 컨트롤 크기는 고정, 미리보기만 커짐 */
+.pr-print-opt-layout{display:flex;gap:1rem;align-items:flex-start}
+.pr-print-opt-controls{flex:0 0 19.5rem;min-width:17rem;max-height:76vh;overflow-y:auto;overflow-x:hidden;padding-right:.3rem}
+.pr-print-opt-preview{flex:1 1 auto;min-width:0}
+.ov:has(.pr-print-opt-layout) .md{width:min(72rem,97vw)}
+@media (max-width:860px){
+  .pr-print-opt-layout{flex-direction:column}
+  .pr-print-opt-controls{flex:0 0 auto;max-height:none;overflow:visible;width:100%}
+  .ov:has(.pr-print-opt-layout) .md{width:min(44rem,95vw)}
+}
+.pr-preview-toolbar{display:flex;align-items:center;gap:.4rem;margin-bottom:.4rem}
+.pr-preview-zoom-val{display:inline-block;min-width:2.8rem;text-align:center;font-size:.82rem;color:var(--sub)}
+.pr-preview-wrap{overflow:auto;border:1px solid var(--line);border-radius:.4rem;background:var(--th-bg);padding:.6rem;max-height:74vh;display:flex;justify-content:center}
+.pr-preview-frame{width:210mm;transform-origin:top center}
+.pr-preview-page{padding:8mm;border:1px solid #999;box-shadow:0 1px 6px rgba(0,0,0,.15)}
+.pr-adjust-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(6.2rem,1fr));gap:.5rem;margin-top:.4rem}
+.pr-adjust-field{display:flex;flex-direction:column;gap:.2rem;font-size:.78rem;color:var(--sub)}
+.pr-adjust-field input,.pr-adjust-field select{font:inherit;padding:.25rem .35rem;background:var(--input-bg);color:var(--input-text);border:1px solid var(--input-border);border-radius:.25rem}
+.pr-stepper-val{display:inline-block;min-width:1.4rem;text-align:center;font-weight:700}
+
+/* [WD-109] 위험성평가표 출력 설정 모달 (도장 업로드) — 화면 전용, 인쇄와 무관 */
+.risk-stamp-row{display:flex;align-items:center;flex-wrap:wrap;gap:.6rem;margin-top:.5rem}
+.risk-stamp-label{min-width:4.2rem;font-weight:600;font-size:.88rem}
+.risk-stamp-preview{width:3.4rem;height:2.4rem;border:1px solid var(--line);border-radius:.3rem;display:flex;align-items:center;justify-content:center;background:var(--th-bg);overflow:hidden;flex-shrink:0}
+.risk-stamp-preview img{max-width:100%;max-height:100%;object-fit:contain}
+.risk-stamp-empty{font-size:.72rem;color:var(--sub)}
+.risk-stamp-row input[type="file"]{font-size:.78rem;max-width:11rem}
+.risk-acc-toggle-row{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.4rem}
+.risk-acc-btn{padding:.3rem .6rem;border:1px solid var(--line);border-radius:.35rem;cursor:pointer;font-size:.82rem;background:var(--th-bg);color:var(--ink);font:inherit}
+.risk-acc-btn.on{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700}
 
 /* WD-19: 어제/오늘/어제+오늘 보기 모드 세그먼트 버튼 & 단일 칸 1fr 레이아웃 */
 .view-mode-control{display:inline-flex;align-items:center;background:var(--card-sub);border:1px solid var(--line);border-radius:.4rem;padding:2px;gap:2px}
@@ -1222,9 +1307,11 @@ body:not(.admin) .col > .sec:last-child{border-bottom:none}
 .ib[disabled]{opacity:.3;cursor:default}
 
 .ov{position:fixed;inset:0;background:var(--overlay-bg);display:flex;align-items:center;justify-content:center;z-index:50}
-.md{background:var(--modal-bg);color:var(--modal-ink);border:1px solid var(--line);border-radius:.7rem;padding:1.1rem;width:min(30rem,92vw);max-height:85vh;display:flex;flex-direction:column;gap:.7rem;box-shadow:var(--modal-shadow)}
+.md{background:var(--modal-bg);color:var(--modal-ink);border:1px solid var(--line);border-radius:.7rem;padding:1.1rem;width:min(30rem,92vw);max-height:85vh;display:flex;flex-direction:column;gap:.7rem;box-shadow:var(--modal-shadow);overflow:hidden}
 .md.wide{width:min(44rem,95vw)}
-.md h2{margin:0;font-size:1.15rem}
+.md h2{margin:0;font-size:1.15rem;flex:0 0 auto}
+/* WD-118: 제목/버튼 행은 항상 고정, 본문만 줄어들며 스크롤 — 브라우저 확대 시 출력/뒤로 버튼이 화면 밖으로 밀려나는 문제 방지 */
+.md-body{flex:1 1 auto;min-height:0;overflow-y:auto}
 .md .body-scroll{overflow-y:auto;display:flex;flex-direction:column;gap:.8rem;padding-right:.3rem}
 .md input[type=text],.md input[type=password],.md select{font:inherit;padding:.4rem .6rem;background:var(--input-bg);color:var(--input-text);border:1px solid var(--input-border);border-radius:.4rem}
 .md .form-row{display:flex;flex-direction:column;gap:.3rem}
@@ -1237,8 +1324,33 @@ body:not(.admin) .col > .sec:last-child{border-bottom:none}
 .md .table-manual th,.md .table-manual td{padding:.3rem .4rem;border:1px solid var(--line);text-align:center}
 .md .table-manual th{background:var(--th-bg);color:var(--sub);font-size:.8rem}
 .md .table-manual input,.md .table-manual select{width:100%;font:inherit;padding:.2rem .3rem;background:var(--input-bg);color:var(--input-text);border:1px solid var(--input-border)}
-.md .btns{display:flex;gap:.4rem;justify-content:flex-end;margin-top:.4rem}
+.md .btns{display:flex;gap:.4rem;justify-content:flex-end;margin-top:.4rem;flex:0 0 auto}
 .msg{color:var(--danger);font-size:.88rem;min-height:1.1em}
+
+/* [WD-106] 도구 메뉴 타일 */
+.util-tiles{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
+.util-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.3rem;padding:1rem .6rem;background:var(--th-bg);border:1px solid var(--line);border-radius:.6rem;color:var(--ink);cursor:pointer;font:inherit;text-decoration:none}
+.util-tile:hover{background:var(--accent-faint);border-color:var(--accent)}
+.util-tile .util-tile-icon{font-size:1.6rem;line-height:1}
+.util-tile .util-tile-label{font-size:.92rem;font-weight:700}
+@media (max-width:480px){.util-tiles{grid-template-columns:1fr 1fr}.util-tile{padding:.8rem .4rem}}
+
+/* [WD-108] 위험성평가 모달 */
+.risk-wrap{display:flex;flex-direction:column;gap:.8rem}
+.risk-sec{border:1px solid var(--line);border-radius:.5rem;padding:.6rem}
+.risk-sec-h{display:flex;align-items:center;justify-content:space-between;gap:.5rem;margin-bottom:.5rem}
+.risk-sec-h .risk-sec-title{font-weight:700}
+.risk-sec-acts{display:flex;gap:.4rem}
+.risk-row{display:grid;grid-template-columns:1.6rem 5.5rem 1fr 3.4rem 1fr 1.8rem 1.8rem;gap:.35rem;align-items:start;padding:.3rem 0;border-top:1px dashed var(--line)}
+.risk-row:first-of-type{border-top:none}
+.risk-row .risk-src{text-align:center;padding-top:.3rem}
+.risk-row select,.risk-row textarea{font:inherit;padding:.25rem .35rem;background:var(--input-bg);color:var(--input-text);border:1px solid var(--input-border);border-radius:.25rem;resize:vertical}
+.risk-empty{color:var(--sub);font-size:.88rem;padding:.4rem 0}
+@media (max-width:700px){.risk-row{grid-template-columns:1fr;gap:.25rem}.risk-row .risk-src{text-align:left}}
+.risk-hint-row{display:flex;gap:.35rem;flex-wrap:wrap;margin-bottom:.4rem}
+.risk-hint-row .risk-hint-type{flex:0 0 auto;font:inherit;padding:.25rem .35rem;background:var(--input-bg);color:var(--input-text);border:1px solid var(--input-border);border-radius:.25rem}
+.risk-hint-row .risk-hint-text{flex:1 1 10rem;min-width:8rem;font:inherit;padding:.25rem .35rem;background:var(--input-bg);color:var(--input-text);border:1px solid var(--input-border);border-radius:.25rem}
+.ib.regen{color:var(--accent)}
 
 /* [WD-87] 인쇄 옵션 모달 스타일 */
 .print-opt-modal {
@@ -1890,6 +2002,7 @@ body:not(.tv):not(.admin) .work-val[data-field] {
 </header>
 <div id="banner">관리자 모드 — 입력하면 자동 저장되고 모든 화면에 바로 반영됩니다</div>
 <main id="main"></main>
+<div id="print-risk" class="print-risk"></div>
 <div id="conn-info">접속 주소 확인 중…</div>
 <div id="brand-footer"><a href="/guide.html" target="_blank" rel="noopener noreferrer" class="brand-guide" title="프로그램 상세 가이드" aria-label="프로그램 상세 가이드"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg></a><div class="brand-text"><span class="brand-name">Minos work dashboard</span><br><span class="brand-contact">문의: hguyswow@gmail.com</span></div></div>
 <div id="toast"></div>
@@ -2293,6 +2406,9 @@ const emptyDay = () => ({
   crew: [],
   material: [],
   notes: [],
+  risk: [],
+  riskAccTypes: [],
+  riskSections: [],
 });
 
 const normDay = (d) => {
@@ -2302,6 +2418,9 @@ const normDay = (d) => {
     crew: Array.isArray(d && d.crew) ? d.crew : [],
     material: Array.isArray(d && d.material) ? d.material : [],
     notes: Array.isArray(d && d.notes) ? d.notes : [],
+    risk: Array.isArray(d && d.risk) ? d.risk : [],
+    riskAccTypes: Array.isArray(d && d.riskAccTypes) ? d.riskAccTypes : [],
+    riskSections: Array.isArray(d && d.riskSections) ? d.riskSections : [],
   };
   if (d && d.mealAdj !== undefined && d.mealAdj !== null) {
     const adj = Math.trunc(Number(d.mealAdj));
@@ -2316,6 +2435,7 @@ const hasContent = (d) => !!(d && (
   (d.crew && d.crew.length) ||
   (d.material && d.material.length) ||
   (d.notes && d.notes.length) ||
+  (d.risk && d.risk.length) ||
   (d.mealAdj && d.mealAdj !== 0)
 ));
 
@@ -2850,13 +2970,12 @@ function render() {
   if (TV_MODE) {
     if (banner) banner.style.display = 'none';
   } else {
-    // 3-1: 헤더 메뉴 링크 영역 (대시보드 · 파일박스 · 모니터 화면 · 현장 전환)
+    // 3-1: 헤더 메뉴 링크 영역 (대시보드 · 모니터 화면)
     // WD-80: 관리자일 때만 '모니터 화면' 버튼에 글로우 강조 클래스 및 아이콘 접두
     const tvBtnClass = S.admin ? 'btn faint btn-monitor-hl' : 'btn faint';
     const tvBtnText = S.admin ? '📺 모니터 화면' : '모니터 화면';
     const navGroup = el('div', { class: 'nav-group' },
       el('a', { href: '/', class: 'btn faint' + (SITE_PATH === '/' ? ' active' : ''), text: '대시보드' }),
-      el('a', { href: '/files', class: 'btn faint', text: '파일박스' }),
       el('a', { href: '/tv', target: '_blank', class: tvBtnClass, text: tvBtnText, title: '모니터 화면 새 창으로 열기' }),
       ...(S.admin ? [
         el('a', {
@@ -2870,11 +2989,13 @@ function render() {
           el('span', { class: 'import-label-full', text: '작업일보 가져오기' }),
           el('span', { class: 'import-label-short', text: '가져오기' })
         )
-      ] : []),
-      ...(S.sitesCount >= 2 ? [el('a', { href: '/sites.html?pick=1', class: 'btn faint', text: '현장 전환' })] : [])
+      ] : [])
     );
     const themeBtn = createThemeToggleBtn();
     const viewControl = createViewModeControl();
+    // 현장 전환 · 도구: 설정(또는 관리자) 버튼 바로 왼쪽에 위치
+    const siteSwitchBtn = S.sitesCount >= 2 ? el('a', { href: '/sites.html?pick=1', class: 'btn faint', text: '🔁 현장 전환' }) : null;
+    const toolsBtn = el('button', { class: 'btn faint', text: '도구', title: '일보출력 · 공문 · 월별계획 · 파일박스', onclick: openUtilModal });
 
     if (S.authExpired) {
       r.append(
@@ -2901,14 +3022,19 @@ function render() {
         isTomorrowMode
           ? el('button', { class: 'btn', text: '오늘 내용 → 내일 복사', onclick: copyTodayToTomorrow })
           : el('button', { class: 'btn', text: '어제 내용 → 오늘 복사', onclick: copyPrev }),
-        el('button', { class: 'btn', text: '출력', title: '일일 보고용 인쇄 / PDF 저장', onclick: printReport }),
-        el('button', { class: 'btn', text: '공문', title: '공문 작성 / 출력', onclick: () => { location.href = withSitePrefix('/gongmun'); } }),
-        el('button', { class: 'btn', text: '월별계획', onclick: openPlansModal }),
+        ...(siteSwitchBtn ? [siteSwitchBtn] : []),
+        toolsBtn,
         el('button', { class: 'btn', text: '설정', onclick: openSettingsModal }),
         el('button', { class: 'btn', text: '로그아웃', onclick: logout })
       );
     } else {
-      r.append(navGroup, viewControl, themeBtn, el('button', { class: 'btn faint', text: '지난 날짜', onclick: openHistoryModal }), el('button', { class: 'btn faint', text: '출력', title: '일일 보고용 인쇄 / PDF 저장', onclick: printReport }), el('button', { class: 'btn faint', text: '공문', title: '공문 작성 / 출력', onclick: () => { location.href = withSitePrefix('/gongmun'); } }), el('button', { class: 'btn faint', text: '관리자', onclick: openLogin }));
+      r.append(
+        navGroup, viewControl, themeBtn,
+        el('button', { class: 'btn faint', text: '지난 날짜', onclick: openHistoryModal }),
+        ...(siteSwitchBtn ? [siteSwitchBtn] : []),
+        toolsBtn,
+        el('button', { class: 'btn faint', text: '관리자', onclick: openLogin })
+      );
     }
   }
   fitHeaderTitle();
@@ -4352,12 +4478,747 @@ function modal(title, body, buttons, isWide = false, onBeforeClose = null, close
   document.addEventListener('keydown', esc);
   ov.append(el('div', { class: 'md' + (isWide ? ' wide' : '') },
     el('h2', { text: title }),
-    body,
+    el('div', { class: 'md-body' }, body),
     el('div', { class: 'btns' }, ...buttons, el('button', { id: 'btn-modal-close', class: 'btn', text: closeText, onclick: requestClose }))
   ));
   document.body.append(ov);
   return close;
 }
+
+// ---------- 도구 메뉴 (일보출력 · 공문 · 월별계획 · 파일박스) ----------
+function openUtilModal() {
+  let closeFn;
+  const act = (fn) => () => { closeFn(); fn(); };
+  const tile = (icon, label, title, onclick) => el('button', { class: 'util-tile', title, onclick },
+    el('span', { class: 'util-tile-icon', text: icon }),
+    el('span', { class: 'util-tile-label', text: label })
+  );
+  const body = el('div', { class: 'util-tiles' },
+    tile('🖨️', '일보출력', '일일 보고용 인쇄 / PDF 저장', act(printReport)),
+    tile('📝', '공문', '공문 작성 / 출력', act(() => { location.href = withSitePrefix('/gongmun'); })),
+    ...(S.admin ? [tile('⚠️', '위험성평가', '금일 공종별 위험성평가 AI 생성 · 관리', act(openRiskModal))] : []),
+    ...(S.admin ? [tile('📅', '월별계획', '', act(openPlansModal))] : []),
+    tile('🗂️', '파일박스', '', act(() => { location.href = '/files'; }))
+  );
+  closeFn = modal('도구', body, [], false, null, '닫기');
+}
+
+// ---------- WD-108: 일일 위험성평가 (공종별 AI 생성 / 직접 입력) ----------
+const RISK_TYPES = ['추락', '낙하/비래', '붕괴/도괴', '감전', '화재/폭발', '질식/중독', '협착/끼임', '전도/넘어짐', '기타'];
+const RISK_LEVELS = ['상', '중', '하'];
+// WD-114: 유형 선택 시 등급(상/중/하)을 자동 제안(사용자가 그대로 두거나 바꿀 수 있음)
+const RISK_TYPE_SUGGESTED_LEVEL = {
+  '추락': '상', '낙하/비래': '상', '붕괴/도괴': '상', '감전': '상', '화재/폭발': '상', '질식/중독': '상',
+  '협착/끼임': '중', '전도/넘어짐': '중',
+  '기타': '하',
+};
+const ACC_TYPES = ['추락', '깔림', '물체에 맞음', '화상', '끼임', '부딪힘', '감전', '기타'];
+
+function openRiskModal() {
+  if (TV_MODE || !S.admin) return;
+  const dk = S.today;
+  if (!S.days[dk]) S.days[dk] = emptyDay();
+  const day = S.days[dk];
+  if (!Array.isArray(day.risk)) day.risk = [];
+  if (!Array.isArray(day.riskSections)) day.riskSections = [];
+
+  const bodyWrap = el('div', { class: 'body-scroll risk-wrap', style: 'max-height:75vh' });
+  let aiLoadingWorkId = null;
+
+  let regenLoadingId = null;
+
+  // WD-121(검수): 유형/참고내용 힌트는 redraw()마다 새로 생성되는 workSec() 지역변수였기 때문에,
+  // 한 섹션에 힌트를 입력해둔 채 다른 섹션에서 아무 동작이나 하면(redraw 재호출) 조용히 사라지던 문제 — 섹션 id 기준으로 모달이 열려있는 동안 유지
+  const sectionHints = {};
+
+  function openAddRiskSectionModal() {
+    const inp = el('input', { type: 'text', value: '공통', style: 'width:100%' });
+    const btnAdd = el('button', {
+      class: 'btn primary', text: '추가',
+      onclick: () => {
+        const title = inp.value.trim();
+        if (!title) { toast('이름을 입력하세요.'); return; }
+        day.riskSections.push({ id: uid(), t: title });
+        touch(dk);
+        close();
+        redraw();
+      },
+    });
+    const close = modal('상위 항목 추가', el('div', {}, inp), [btnAdd], false, null, '취소');
+    inp.focus();
+    inp.select();
+  }
+
+  function riskRow(r) {
+    const typeSel = el('select', {
+      class: 'risk-type',
+      onchange: (e) => {
+        r.type = e.target.value;
+        r.level = RISK_TYPE_SUGGESTED_LEVEL[r.type] || r.level;
+        touch(dk);
+        redraw();
+      },
+    },
+      ...RISK_TYPES.map((t) => el('option', { value: t, ...(t === r.type ? { selected: '' } : {}) }, t))
+    );
+    const levelSel = el('select', { class: 'risk-level', onchange: (e) => { r.level = e.target.value; touch(dk); } },
+      ...RISK_LEVELS.map((lv) => el('option', { value: lv, ...(lv === r.level ? { selected: '' } : {}) }, lv))
+    );
+    const riskTa = el('textarea', { class: 'risk-txt', placeholder: '유해위험요인', rows: '2', value: r.risk, oninput: (e) => { r.risk = e.target.value; touch(dk); } });
+    const measureTa = el('textarea', { class: 'risk-txt', placeholder: '감소대책', rows: '2', value: r.measure, oninput: (e) => { r.measure = e.target.value; touch(dk); } });
+    const btnRegen = el('button', {
+      class: 'ib regen', title: '현재 내용(유형/입력한 텍스트)을 기준으로 AI 재생성', text: regenLoadingId === r.id ? '…' : '↻',
+      disabled: regenLoadingId ? '' : null,
+      onclick: async () => {
+        regenLoadingId = r.id;
+        redraw();
+        try {
+          const res = await api('/api/ai/risk-gen', {
+            method: 'POST',
+            body: JSON.stringify({
+              workText: r.workText,
+              context: { crew: day.crew, equip: day.equip, material: day.material },
+              hintType: r.type,
+              hintText: r.risk || r.measure || '',
+            }),
+          });
+          r.risk = res.risk; r.type = res.type; r.level = res.level; r.measure = res.measure; r.source = 'ai';
+          touch(dk);
+        } catch (e) {
+          if (e.message !== 'auth') {
+            toast((e.body && e.body.message) || 'AI 재생성에 실패했습니다.');
+          }
+        } finally {
+          regenLoadingId = null;
+          redraw();
+        }
+      },
+    });
+    return el('div', { class: 'risk-row' },
+      el('span', { class: 'risk-src', title: r.source === 'ai' ? 'AI 생성' : '직접 입력', text: r.source === 'ai' ? '🪄' : '✏️' }),
+      typeSel, riskTa, levelSel, measureTa, btnRegen,
+      el('button', {
+        class: 'ib del', title: '삭제', text: '✕',
+        onclick: () => {
+          if ((r.risk || r.measure) && !confirm('삭제할까요?')) return;
+          const idx = day.risk.indexOf(r);
+          if (idx >= 0) day.risk.splice(idx, 1);
+          touch(dk);
+          redraw();
+        },
+      })
+    );
+  }
+
+  function workSec(w) {
+    const items = day.risk.filter((r) => r.workId === w.id);
+    const isCustomSection = day.riskSections.some((s) => s.id === w.id);
+    const hint = sectionHints[w.id] || (sectionHints[w.id] = { type: '', text: '' });
+    const hintTypeSel = el('select', { class: 'risk-hint-type', title: '생성할 재해형태를 고정(선택)', onchange: (e) => { hint.type = e.target.value; } },
+      el('option', { value: '', ...(hint.type === '' ? { selected: '' } : {}) }, '유형: 자동(AI 판단)'),
+      ...RISK_TYPES.map((t) => el('option', { value: t, ...(t === hint.type ? { selected: '' } : {}) }, t))
+    );
+    const hintTextInp = el('input', {
+      class: 'risk-hint-text', type: 'text',
+      placeholder: '예: 지게차 후진 중 협착 (선택, 입력 시 이 내용을 바탕으로 생성)',
+      value: hint.text,
+      oninput: (e) => { hint.text = e.target.value; },
+    });
+    const btnAi = el('button', {
+      class: 'btn faint', text: aiLoadingWorkId === w.id ? 'AI 생성 중…' : '🪄 AI 생성',
+      disabled: aiLoadingWorkId ? '' : null,
+      onclick: async () => {
+        aiLoadingWorkId = w.id;
+        redraw();
+        try {
+          const res = await api('/api/ai/risk-gen', {
+            method: 'POST',
+            body: JSON.stringify({
+              workText: w.t,
+              context: { crew: day.crew, equip: day.equip, material: day.material },
+              hintType: hint.type || undefined,
+              hintText: hint.text || undefined,
+            }),
+          });
+          day.risk.push({ id: uid(), workId: w.id, workText: w.t, risk: res.risk, type: res.type, level: res.level, measure: res.measure, source: 'ai' });
+          touch(dk);
+        } catch (e) {
+          if (e.message !== 'auth') {
+            toast((e.body && e.body.message) || 'AI 생성에 실패했습니다.');
+          }
+        } finally {
+          aiLoadingWorkId = null;
+          redraw();
+        }
+      },
+    });
+    const btnManual = el('button', {
+      class: 'btn faint', text: '+ 직접 추가',
+      onclick: () => {
+        day.risk.push({ id: uid(), workId: w.id, workText: w.t, risk: '', type: '기타', level: '하', measure: '', source: 'manual' });
+        touch(dk);
+        redraw();
+      },
+    });
+    const btnDelSection = el('button', {
+      class: 'btn faint', title: '상위 항목 삭제', text: '🗑',
+      onclick: () => {
+        if (items.length && !confirm('이 항목에 등록된 위험성평가도 함께 삭제됩니다. 삭제할까요?')) return;
+        day.riskSections = day.riskSections.filter((s) => s.id !== w.id);
+        day.risk = day.risk.filter((r) => r.workId !== w.id);
+        touch(dk);
+        redraw();
+      },
+    });
+    return el('div', { class: 'risk-sec' },
+      el('div', { class: 'risk-sec-h' },
+        el('span', { class: 'risk-sec-title', text: w.t || '(제목 없음)' }),
+        el('div', { class: 'risk-sec-acts' }, btnAi, btnManual, ...(isCustomSection ? [btnDelSection] : []))
+      ),
+      el('div', { class: 'risk-hint-row' }, hintTypeSel, hintTextInp),
+      items.length
+        ? el('div', {}, ...items.map(riskRow))
+        : el('div', { class: 'risk-empty', text: '등록된 위험성평가가 없습니다.' })
+    );
+  }
+
+  function redraw() {
+    const topWork = [...(day.work || []), ...day.riskSections];
+    const btnAddSection = el('button', { class: 'btn faint', text: '+ 상위 항목 추가', onclick: openAddRiskSectionModal });
+    bodyWrap.replaceChildren(
+      el('div', { style: 'margin-bottom:.6rem' }, btnAddSection),
+      topWork.length
+        ? el('div', {}, ...topWork.map(workSec))
+        : el('div', { class: 'risk-empty', text: `오늘(${dk}) 등록된 공종이 없습니다. 먼저 작업 내용을 입력하거나, 위의 '+ 상위 항목 추가'로 항목(예: 공통)을 만들어 주세요.` })
+    );
+  }
+
+  const btnPrint = el('button', { class: 'btn primary', text: '🖨️ 출력', onclick: () => openRiskPrintOptionsModal(dk) });
+  const btnSave = el('button', {
+    class: 'btn primary', text: '💾 저장',
+    onclick: async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = '저장 중…';
+      clearTimeout(timers[dk]);
+      const ok = await saveDay(dk);
+      btn.disabled = false;
+      btn.textContent = '💾 저장';
+      toast(ok ? '✅ 작업 내용이 저장되었습니다.' : '저장에 실패했습니다. 다시 시도해주세요.');
+    },
+  });
+
+  // WD-117: 위험성평가 입력 모달 전용 확대/축소 — 기본 배율이 너무 커 보인다는 피드백
+  const RISK_MODAL_ZOOM_KEY = 'risk_modal_zoom';
+  const RISK_ZOOM_MIN = 0.6, RISK_ZOOM_MAX = 1.2, RISK_ZOOM_DEFAULT = 0.85;
+  let riskModalZoom = Number(store.get(RISK_MODAL_ZOOM_KEY));
+  if (!Number.isFinite(riskModalZoom) || riskModalZoom < RISK_ZOOM_MIN || riskModalZoom > RISK_ZOOM_MAX) riskModalZoom = RISK_ZOOM_DEFAULT;
+  const riskZoomLabel = el('span', { class: 'pr-preview-zoom-val', text: Math.round(riskModalZoom * 100) + '%' });
+  function applyRiskModalZoom(z) {
+    riskModalZoom = Math.min(RISK_ZOOM_MAX, Math.max(RISK_ZOOM_MIN, z));
+    bodyWrap.style.zoom = riskModalZoom;
+    riskZoomLabel.textContent = Math.round(riskModalZoom * 100) + '%';
+    store.set(RISK_MODAL_ZOOM_KEY, String(riskModalZoom));
+  }
+  const riskZoomToolbar = el('div', { class: 'pr-preview-toolbar', style: 'margin-bottom:.5rem' },
+    el('button', { type: 'button', class: 'btn faint', title: '축소', text: '－', onclick: () => applyRiskModalZoom(riskModalZoom - 0.1) }),
+    riskZoomLabel,
+    el('button', { type: 'button', class: 'btn faint', title: '확대', text: '＋', onclick: () => applyRiskModalZoom(riskModalZoom + 0.1) }),
+    el('button', { type: 'button', class: 'btn faint', title: '기본 배율로', text: '기본', onclick: () => applyRiskModalZoom(RISK_ZOOM_DEFAULT) })
+  );
+  applyRiskModalZoom(riskModalZoom);
+
+  redraw();
+  modal('위험성평가 (' + dk + ')', el('div', {}, riskZoomToolbar, bodyWrap), [btnSave, btnPrint], true, null, '닫기');
+}
+
+// WD-109: 위험성평가표 인쇄 전 설정 (하단 서식 선택 + 결재 도장 관리) — dayrep doc5 양식 기준
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error || new Error('파일을 읽을 수 없습니다.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function openRiskPrintOptionsModal(dk) {
+  if (!S.days[dk]) S.days[dk] = emptyDay();
+  const day = S.days[dk];
+  if (!Array.isArray(day.riskAccTypes)) day.riskAccTypes = [];
+
+  let stamps = { staff: null, director: null };
+  try {
+    stamps = await api('/api/risk-stamps');
+  } catch (e) {
+    if (e.message === 'auth') return;
+  }
+
+  const footerKey = 'risk_print_footer';
+  let footerMode = store.get(footerKey) === 'eduform' ? 'eduform' : 'worker';
+  const prefs = loadRiskPrintPrefs();
+
+  const previewPage = el('div', { class: 'pr-preview-page' });
+  function renderPreview() {
+    previewPage.replaceChildren(...buildRiskPrintNodes(dk, footerMode, stamps, prefs, {
+      interactiveAcc: true, onToggleAcc: toggleAcc,
+      interactiveNote: true,
+      onEditSubmitNote: (val) => {
+        if (val !== null) { prefs.submitNoteText = val; saveRiskPrintPrefs(prefs); }
+        renderPreview();
+      },
+    }));
+  }
+
+  // WD-113: 미리보기 전용 확대/축소 (컨트롤 영역 크기와 무관하게 미리보기만 확대)
+  const PREVIEW_ZOOM_KEY = 'risk_print_zoom';
+  const PREVIEW_ZOOM_MIN = 0.3;
+  const PREVIEW_ZOOM_MAX = 2;
+  let previewZoom = Number(store.get(PREVIEW_ZOOM_KEY));
+  if (!Number.isFinite(previewZoom) || previewZoom < PREVIEW_ZOOM_MIN || previewZoom > PREVIEW_ZOOM_MAX) previewZoom = 0.62;
+  const previewFrame = el('div', { class: 'pr-preview-frame' }, previewPage);
+  const zoomLabel = el('span', { class: 'pr-preview-zoom-val', text: Math.round(previewZoom * 100) + '%' });
+  function applyPreviewZoom(z) {
+    previewZoom = Math.min(PREVIEW_ZOOM_MAX, Math.max(PREVIEW_ZOOM_MIN, z));
+    previewFrame.style.transform = `scale(${previewZoom})`;
+    previewFrame.style.marginBottom = `calc(277mm * ${-(1 - previewZoom)})`;
+    zoomLabel.textContent = Math.round(previewZoom * 100) + '%';
+    store.set(PREVIEW_ZOOM_KEY, String(previewZoom));
+  }
+  const btnZoomOut = el('button', { type: 'button', class: 'btn faint', title: '축소', text: '－', onclick: () => applyPreviewZoom(previewZoom - 0.1) });
+  const btnZoomIn = el('button', { type: 'button', class: 'btn faint', title: '확대', text: '＋', onclick: () => applyPreviewZoom(previewZoom + 0.1) });
+  const btnZoomReset = el('button', { type: 'button', class: 'btn faint', title: '기본 배율로', text: '기본', onclick: () => applyPreviewZoom(0.62) });
+
+  const radioWorker = el('input', {
+    type: 'radio', name: 'risk-print-footer', value: 'worker', ...(footerMode === 'worker' ? { checked: '' } : {}),
+    onchange: () => { footerMode = 'worker'; renderPreview(); },
+  });
+  const radioEdu = el('input', {
+    type: 'radio', name: 'risk-print-footer', value: 'eduform', ...(footerMode === 'eduform' ? { checked: '' } : {}),
+    onchange: () => { footerMode = 'eduform'; renderPreview(); },
+  });
+  const footerWrap = el('div', { class: 'print-opt-grid' },
+    el('label', { class: 'print-opt-label' }, radioWorker, document.createTextNode(' 근로자 의견청취 서명란')),
+    el('label', { class: 'print-opt-label' }, radioEdu, document.createTextNode(' 일일 안전교육 사항 + 예상 재해 유형'))
+  );
+
+  // WD-116: 설정 패널의 토글 버튼과 미리보기 칸 직접 클릭을 같은 함수로 묶어 항상 서로 동기화되도록 함
+  function syncAccButtons() {
+    accBtns.forEach((btn, i) => {
+      const on = day.riskAccTypes.includes(ACC_TYPES[i]);
+      btn.classList.toggle('on', on);
+      btn.textContent = (on ? '✓ ' : '') + ACC_TYPES[i];
+    });
+  }
+  function toggleAcc(t) {
+    const idx = day.riskAccTypes.indexOf(t);
+    if (idx >= 0) day.riskAccTypes.splice(idx, 1);
+    else day.riskAccTypes.push(t);
+    touch(dk);
+    syncAccButtons();
+    renderPreview();
+  }
+  const accBtns = ACC_TYPES.map((t) => {
+    const isOn = () => day.riskAccTypes.includes(t);
+    const btn = el('button', {
+      type: 'button',
+      class: 'risk-acc-btn' + (isOn() ? ' on' : ''),
+      text: (isOn() ? '✓ ' : '') + t,
+      onclick: () => toggleAcc(t),
+    });
+    return btn;
+  });
+  const accWrap = el('div', { class: 'risk-acc-toggle-row' }, ...accBtns);
+
+  function stampRow(role, label) {
+    const preview = el('div', { class: 'risk-stamp-preview' },
+      stamps[role] ? el('img', { src: stamps[role], alt: label }) : el('span', { class: 'risk-stamp-empty', text: '없음' })
+    );
+    const fileInp = el('input', { type: 'file', accept: 'image/png,image/jpeg' });
+    const btnDel = el('button', {
+      type: 'button', class: 'btn faint', text: '삭제', disabled: stamps[role] ? null : '',
+      onclick: async () => {
+        try {
+          await api(`/api/risk-stamps/${role}`, { method: 'DELETE' });
+          stamps[role] = null;
+          preview.replaceChildren(el('span', { class: 'risk-stamp-empty', text: '없음' }));
+          btnDel.disabled = true;
+          renderPreview();
+        } catch (e) {
+          if (e.message !== 'auth') toast('도장 삭제에 실패했습니다.');
+        }
+      }
+    });
+    fileInp.addEventListener('change', async () => {
+      const f = fileInp.files && fileInp.files[0];
+      if (!f) return;
+      try {
+        const dataUrl = await fileToDataUrl(f);
+        await api(`/api/risk-stamps/${role}`, { method: 'PUT', body: JSON.stringify({ image: dataUrl }) });
+        stamps[role] = dataUrl;
+        preview.replaceChildren(el('img', { src: dataUrl, alt: label }));
+        btnDel.disabled = false;
+        renderPreview();
+      } catch (e) {
+        if (e.message !== 'auth') toast((e.body && e.body.error) || '도장 업로드에 실패했습니다.');
+      }
+      fileInp.value = '';
+    });
+    return el('div', { class: 'risk-stamp-row' },
+      el('span', { class: 'risk-stamp-label', text: label }),
+      preview, fileInp, btnDel
+    );
+  }
+
+  // WD-111: 위험요인 생성 줄수(2~5) 스테퍼 + 서명란 인원수 선택
+  const rowLimitVal = el('span', { class: 'pr-stepper-val', text: String(prefs.rowLimit) });
+  // WD-121(검수): rowLimit을 넘는 등록 항목은 출력 시 경고 없이 조용히 잘려 나가던 문제 — 넘칠 때 경고 문구 표시
+  const rowLimitWarn = el('span', { class: 'hint', style: 'color:#f59e0b;margin-left:.5rem' });
+  function syncRowLimitWarn() {
+    const total = (day.risk || []).length;
+    rowLimitWarn.textContent = total > prefs.rowLimit ? `⚠️ 등록된 ${total}개 중 ${prefs.rowLimit}개만 출력됩니다` : '';
+  }
+  const workerAutoOpt = el('option', { value: 'auto', ...(prefs.workerCount === 'auto' ? { selected: '' } : {}) }, `자동 (현재 ${resolveWorkerCount(prefs)}명)`);
+  function syncWorkerAutoLabel() { workerAutoOpt.textContent = `자동 (현재 ${resolveWorkerCount(prefs)}명)`; }
+  const rowLimitDec = el('button', {
+    type: 'button', class: 'btn faint', text: '-',
+    onclick: () => { prefs.rowLimit = Math.max(2, prefs.rowLimit - 1); rowLimitVal.textContent = String(prefs.rowLimit); syncWorkerAutoLabel(); syncRowLimitWarn(); saveRiskPrintPrefs(prefs); renderPreview(); },
+  });
+  const rowLimitInc = el('button', {
+    type: 'button', class: 'btn faint', text: '+',
+    onclick: () => { prefs.rowLimit = Math.min(5, prefs.rowLimit + 1); rowLimitVal.textContent = String(prefs.rowLimit); syncWorkerAutoLabel(); syncRowLimitWarn(); saveRiskPrintPrefs(prefs); renderPreview(); },
+  });
+  const workerSel = el('select', {
+    onchange: (e) => { prefs.workerCount = e.target.value === 'auto' ? 'auto' : Number(e.target.value); saveRiskPrintPrefs(prefs); renderPreview(); },
+  },
+    workerAutoOpt,
+    ...[10, 14, 18, 22, 26, 30].map((n) => el('option', { value: String(n), ...(prefs.workerCount === n ? { selected: '' } : {}) }, `${n}명`))
+  );
+
+  // WD-115: 인쇄 일자 표시 모드 — 기록 날짜 / 오늘 실제 날짜 / 공란(직접 기재)
+  const DATE_MODE_OPTS = [
+    ['record', '기록 날짜 그대로'],
+    ['today', '오늘 날짜(인쇄 시점)'],
+    ['blank', '공란 (직접 기재)'],
+  ];
+  const dateModeWrap = el('div', { class: 'print-opt-grid' },
+    ...DATE_MODE_OPTS.map(([val, label]) => {
+      const radio = el('input', {
+        type: 'radio', name: 'risk-print-datemode', value: val, ...(prefs.dateMode === val ? { checked: '' } : {}),
+        onchange: () => { prefs.dateMode = val; saveRiskPrintPrefs(prefs); renderPreview(); },
+      });
+      return el('label', { class: 'print-opt-label' }, radio, document.createTextNode(' ' + label));
+    })
+  );
+
+  // WD-116: 인쇄용 현장명 — 기본은 설정(화면설정 > 현장명)값을 자동 사용, 비워두지 않고 이 인쇄본만 다른 이름을 쓰고 싶을 때 직접 입력
+  const settingsSiteName = (S.settings && S.settings.siteName) || '';
+  const siteNameInp = el('input', {
+    type: 'text', value: prefs.siteNameOverride || '', placeholder: settingsSiteName ? `(설정값 사용: ${settingsSiteName})` : '현장명을 입력하세요',
+    style: 'width:100%',
+  });
+  siteNameInp.addEventListener('input', () => {
+    prefs.siteNameOverride = siteNameInp.value.slice(0, 60);
+    saveRiskPrintPrefs(prefs);
+    renderPreview();
+  });
+  const siteNameHint = el('div', { class: 'hint', style: 'font-size:.78rem;margin-top:.2rem' },
+    settingsSiteName ? '비워두면 화면설정의 현장명을 그대로 사용합니다.' : '화면설정에 현장명이 없습니다 — 여기에 입력하면 이 인쇄본에만 적용됩니다.'
+  );
+
+  const COL_FIELDS = [['no', 'No'], ['tool', '장비/도구'], ['hazard', '유해위험요인'], ['type', '재해형태'], ['lvl', '상/중/하'], ['measure', '감소대책']];
+  const colWidthsGrid = el('div', { class: 'pr-adjust-grid' },
+    ...COL_FIELDS.map(([key, label]) => {
+      const inp = el('input', { type: 'number', min: '1', max: '60', value: String(prefs.colWeights[key]) });
+      inp.addEventListener('input', () => {
+        const v = Number(inp.value);
+        if (Number.isFinite(v) && v > 0) {
+          prefs.colWeights[key] = v;
+          saveRiskPrintPrefs(prefs);
+          renderPreview();
+        }
+      });
+      return el('div', { class: 'pr-adjust-field' }, el('span', {}, label), inp);
+    })
+  );
+  const btnResetAdjust = el('button', {
+    type: 'button', class: 'btn faint', text: '넓이/줄수 기본값 복원',
+    onclick: () => {
+      // WD-120: 현장명/제출 문구 오버라이드처럼 이 버튼과 무관한 값은 그대로 보존하고, 넓이/줄수/날짜표시만 초기화
+      saveRiskPrintPrefs(Object.assign({}, prefs, { rowLimit: 3, workerCount: 'auto', colWeights: Object.assign({}, DEFAULT_RISK_COL_WEIGHTS), dateMode: 'record' }));
+      close();
+      openRiskPrintOptionsModal(dk);
+    },
+  });
+
+  const body = el('div', { class: 'pr-print-opt-layout' },
+    el('div', { class: 'pr-print-opt-controls' },
+      el('div', { class: 'print-opt-sec' },
+        el('div', { class: 'print-opt-title', text: '☑ 하단 서식' }),
+        footerWrap
+      ),
+      el('div', { class: 'print-opt-sec' },
+        el('div', { class: 'print-opt-title', text: '🏢 현장명' }),
+        siteNameInp,
+        siteNameHint
+      ),
+      el('div', { class: 'print-opt-sec' },
+        el('div', { class: 'print-opt-title', text: '📅 일자 표시' }),
+        dateModeWrap
+      ),
+      el('div', { class: 'print-opt-sec' },
+        el('div', { class: 'print-opt-title', text: '⚠️ 예상 재해 유형 (안전교육 서식 선택 시 출력)' }),
+        accWrap
+      ),
+      el('div', { class: 'print-opt-sec' },
+        el('div', { class: 'print-opt-title', text: '🖋️ 결재 도장 (선택)' }),
+        stampRow('staff', '담당자'),
+        stampRow('director', '현장소장')
+      ),
+      el('div', { class: 'print-opt-sec' },
+        el('div', { class: 'print-opt-title', text: '📐 위험성평가 표 넓이 · 생성 줄수 · 서명란 인원' }),
+        el('div', { class: 'print-opt-grid' },
+          el('label', { class: 'print-opt-label' }, document.createTextNode('생성 줄수: '), rowLimitDec, rowLimitVal, rowLimitInc, rowLimitWarn),
+          el('label', { class: 'print-opt-label' }, document.createTextNode(' 서명란 인원: '), workerSel)
+        ),
+        colWidthsGrid,
+        el('div', { style: 'margin-top:.4rem' }, btnResetAdjust)
+      )
+    ),
+    el('div', { class: 'pr-print-opt-preview' },
+      el('div', { class: 'print-opt-title', text: '🔍 미리보기' }),
+      el('div', { class: 'pr-preview-toolbar' },
+        btnZoomOut, zoomLabel, btnZoomIn, btnZoomReset
+      ),
+      el('div', { class: 'pr-preview-wrap' }, previewFrame)
+    )
+  );
+  applyPreviewZoom(previewZoom);
+  syncRowLimitWarn();
+  renderPreview();
+
+  const btnGo = el('button', {
+    class: 'btn primary', text: '🖨️ 출력',
+    onclick: () => {
+      const checked = body.querySelector('input[name="risk-print-footer"]:checked');
+      footerMode = checked ? checked.value : 'worker';
+      store.set(footerKey, footerMode);
+      close();
+      printRiskAssessment(dk, footerMode, stamps, prefs);
+    }
+  });
+  // WD-117: 출력 설정을 닫으면 대시보드가 아니라 원래 열려 있던 위험성평가 항목 추가 화면으로 돌아가야 하므로,
+  // 그 화면을 미리 닫지 않고 그 위에 이 모달을 띄우는 기존 구조를 그대로 살려 버튼 라벨만 "뒤로"로 명확히 함
+  const close = modal('위험성평가표 출력 설정', body, [btnGo], true, null, '← 뒤로');
+}
+
+// WD-111: 위험성평가표 출력 설정값(표 넓이 비율 / 생성 줄수 2~5 / 서명란 인원수) 기본값 + 저장/로드
+const DEFAULT_RISK_COL_WEIGHTS = { no: 4, tool: 11, hazard: 29, type: 8, lvl: 15, measure: 33 };
+const AUTO_WORKER_COUNT_BY_RISK_LIMIT = { 2: 30, 3: 26, 4: 22, 5: 18 };
+const RISK_PRINT_PREFS_KEY = 'risk_print_prefs';
+
+function loadRiskPrintPrefs() {
+  let parsed = null;
+  try { parsed = JSON.parse(store.get(RISK_PRINT_PREFS_KEY) || 'null'); } catch {}
+  const p = (parsed && typeof parsed === 'object') ? parsed : {};
+  const rowLimit = [2, 3, 4, 5].includes(p.rowLimit) ? p.rowLimit : 3;
+  const workerCount = p.workerCount === 'auto' || [10, 14, 18, 22, 26, 30].includes(p.workerCount) ? p.workerCount : 'auto';
+  const colWeights = Object.assign({}, DEFAULT_RISK_COL_WEIGHTS, (p.colWeights && typeof p.colWeights === 'object') ? p.colWeights : {});
+  const dateMode = ['record', 'today', 'blank'].includes(p.dateMode) ? p.dateMode : 'record';
+  const siteNameOverride = typeof p.siteNameOverride === 'string' ? p.siteNameOverride.slice(0, 60) : '';
+  const submitNoteText = typeof p.submitNoteText === 'string' ? p.submitNoteText.slice(0, 80) : '';
+  return { rowLimit, workerCount, colWeights, dateMode, siteNameOverride, submitNoteText };
+}
+function saveRiskPrintPrefs(prefs) {
+  store.set(RISK_PRINT_PREFS_KEY, JSON.stringify(prefs));
+}
+function resolveWorkerCount(prefs) {
+  return prefs.workerCount === 'auto' ? (AUTO_WORKER_COUNT_BY_RISK_LIMIT[prefs.rowLimit] || 30) : prefs.workerCount;
+}
+function riskColgroup(weights) {
+  const w = Object.assign({}, DEFAULT_RISK_COL_WEIGHTS, weights || {});
+  const sum = (w.no + w.tool + w.hazard + w.type + w.lvl + w.measure) || 1;
+  const pct = (v) => `${Math.max(0, v) / sum * 100}%`;
+  const lvlEach = w.lvl / 3;
+  return el('colgroup', {},
+    el('col', { style: `width:${pct(w.no)}` }),
+    el('col', { style: `width:${pct(w.tool)}` }),
+    el('col', { style: `width:${pct(w.hazard)}` }),
+    el('col', { style: `width:${pct(w.type)}` }),
+    el('col', { style: `width:${pct(lvlEach)}` }),
+    el('col', { style: `width:${pct(lvlEach)}` }),
+    el('col', { style: `width:${pct(lvlEach)}` }),
+    el('col', { style: `width:${pct(w.measure)}` })
+  );
+}
+
+// WD-108/109/111: 위험성평가표 DOM 트리 빌더 (dayrep doc5 TBM 일지 양식) — 실제 인쇄(#print-risk)와 미리보기 양쪽에서 공용
+function buildRiskPrintNodes(dk, footerMode, stamps, prefs, opts) {
+  footerMode = footerMode === 'eduform' ? 'eduform' : 'worker';
+  stamps = stamps || { staff: null, director: null };
+  prefs = prefs || loadRiskPrintPrefs();
+  opts = opts || {};
+  const day = S.days[dk] || emptyDay();
+  const topWork = [...(day.work || []), ...(day.riskSections || [])];
+  const riskList = day.risk || [];
+  const workSummary = topWork.map((w) => w.t).filter(Boolean).join(', ');
+
+  // WD-115: 인쇄 일자 표시 모드 — 기록 날짜(dk) / 오늘 실제 날짜 / 공란(직접 기재)
+  let dateText = '';
+  if (prefs.dateMode === 'blank') {
+    dateText = '　　　　년　　월　　일 (　)';
+  } else {
+    const base = prefs.dateMode === 'today' ? new Date() : (() => { const [y, mo, dd] = dk.split('-').map(Number); return new Date(y, mo - 1, dd); })();
+    const y = base.getFullYear(), mo = base.getMonth() + 1, dd = base.getDate();
+    const weekday = '일월화수목금토'[base.getDay()];
+    dateText = `${y}년 ${mo}월 ${dd}일 (${weekday})`;
+  }
+
+  // WD-116: 인쇄용 현장명 — 설정(S.settings.siteName)에서 자동으로 채우되, prefs.siteNameOverride가 있으면 그 값을 우선 사용
+  const siteNameText = (prefs.siteNameOverride && prefs.siteNameOverride.trim()) || (S.settings && S.settings.siteName) || '';
+
+  const metaBox = el('div', { class: 'pr-meta' },
+    el('div', { class: 'pr-meta-row' }, el('span', { class: 'pr-meta-label', text: '현   장   명 :' }), el('span', { text: siteNameText })),
+    el('div', { class: 'pr-meta-row' }, el('span', { class: 'pr-meta-label', text: '일         자 :' }), el('span', { text: dateText }))
+  );
+  const topLeft = el('div', { class: 'pr-top-left' }, el('div', { class: 'pr-title2', text: 'T  B  M   일  지' }), metaBox);
+
+  const stampCell = (role, label) => {
+    const td = el('td', { class: 'pr-stamp-cell' });
+    if (stamps[role]) td.appendChild(el('img', { class: 'pr-stamp-img', src: stamps[role], alt: label + ' 도장' }));
+    return td;
+  };
+  // WD-120: 제출 안내 문구 — 미리보기에서 더블클릭하면 사용자가 직접 수정 가능(실제 인쇄본은 정적 출력이라 비활성)
+  const DEFAULT_SUBMIT_NOTE = '* 매일 오전 10시 이전 제출 필수.';
+  const submitNoteText = (prefs.submitNoteText && prefs.submitNoteText.trim()) || DEFAULT_SUBMIT_NOTE;
+  const submitNoteTd = el('td', { class: 'pr-submit-note' + (opts.interactiveNote ? ' pr-dbl-editable' : ''), colspan: '3', text: submitNoteText });
+  if (opts.interactiveNote) {
+    submitNoteTd.title = '더블클릭하여 문구 수정';
+    submitNoteTd.ondblclick = () => {
+      let done = false;
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.value = submitNoteText;
+      inp.style.cssText = 'width:100%;font:inherit;color:inherit;background:#fff;border:1px solid #999;padding:1px 2px;box-sizing:border-box';
+      submitNoteTd.replaceChildren(inp);
+      inp.focus();
+      inp.select();
+      const finish = (save) => {
+        if (done) return;
+        done = true;
+        opts.onEditSubmitNote(save ? inp.value.trim() : null);
+      };
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); finish(true); }
+        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); inp.blur(); }
+      });
+      inp.addEventListener('blur', () => finish(true));
+    };
+  }
+  const signTbl = el('table', { class: 'pr-sign-table' },
+    el('tr', {}, el('th', { class: 'pr-sign-div', text: '구분' }), el('th', { text: '담당자' }), el('th', { text: '현장소장' })),
+    el('tr', {}, el('th', { class: 'pr-sign-div', text: '확인' }), stampCell('staff', '담당자'), stampCell('director', '현장소장')),
+    el('tr', {}, submitNoteTd)
+  );
+
+  const allRiskItems = [];
+  topWork.forEach((w) => {
+    riskList.filter((r) => r.workId === w.id).forEach((r) => allRiskItems.push({ r, w }));
+  });
+  const rowLimit = [2, 3, 4, 5].includes(prefs.rowLimit) ? prefs.rowLimit : 3;
+  const shownItems = allRiskItems.slice(0, rowLimit);
+
+  const riskRows = shownItems.map(({ r, w }, i) => el('tr', {},
+    el('td', { class: 'pr-no', text: String(i + 1) }),
+    el('td', { text: r.workText || w.t || '' }),
+    el('td', { text: r.risk || '' }),
+    el('td', { text: r.type || '' }),
+    el('td', { class: 'pr-lvl', text: r.level === '상' ? '○' : '' }),
+    el('td', { class: 'pr-lvl', text: r.level === '중' ? '○' : '' }),
+    el('td', { class: 'pr-lvl', text: r.level === '하' ? '○' : '' }),
+    el('td', { text: r.measure || '' })
+  ));
+  if (!riskRows.length) {
+    riskRows.push(el('tr', {}, el('td', { colspan: '8', style: 'text-align:center;color:#666;padding:4mm 0', text: '등록된 위험성평가가 없습니다.' })));
+  }
+  const riskTbl = el('table', { class: 'pr-risk-table' },
+    riskColgroup(prefs.colWeights),
+    el('tr', {}, el('th', { colspan: '2', text: '금일 작업구간 및 내용' }), el('td', { class: 'pr-section-cell', colspan: '6', text: workSummary })),
+    el('tr', {},
+      el('th', { rowspan: '2', text: 'No.' }),
+      el('th', { rowspan: '2', text: '주요사항\n장비 / 도구' }),
+      el('th', { rowspan: '2', text: '유해·위험요인\n및 위험성' }),
+      el('th', { rowspan: '2', text: '재해\n형태' }),
+      el('th', { colspan: '3', text: '위험성 평가' }),
+      el('th', { rowspan: '2', text: '위험성 감소대책' })
+    ),
+    el('tr', {}, el('th', { text: '상' }), el('th', { text: '중' }), el('th', { text: '하' })),
+    ...riskRows,
+    el('tr', {}, el('td', { class: 'pr-banner', colspan: '8', text: '* 당일 작업관련 상시 위험성평가 및 근로자 전파(확인) 실시.' }))
+  );
+
+  // 근로자 전파확인 서명표 — 위험요인 줄수(rowLimit)에 맞춰 인원수 자동/수동 조정 (하단 서식 선택과 무관하게 항상 유지)
+  const workerCount = resolveWorkerCount(prefs) / 2;
+  const workerRows = [];
+  for (let i = 0; i < workerCount; i++) {
+    workerRows.push(el('tr', {},
+      el('td', { class: 'center', text: String(i + 1) }), el('td', {}), el('td', {}), el('td', { class: 'pr-sign-empty' }), el('td', {}),
+      el('td', { class: 'center', text: String(i + 1 + workerCount) }), el('td', {}), el('td', {}), el('td', { class: 'pr-sign-empty' }), el('td', {})
+    ));
+  }
+  const workerTbl = el('table', { class: 'pr-worker-table' },
+    el('tr', {}, ...['NO.', '직 종', '성 명', '서 명', '비 고', 'NO.', '직 종', '성 명', '서 명', '비 고'].map((h) => el('th', { text: h }))),
+    ...workerRows
+  );
+
+  // 하단 영역: (A) 근로자 의견청취 여백(남은 페이지 공간을 채움) 또는 (B) 일일 안전교육 사항 + 예상 재해 유형으로 교체
+  let trailingEl;
+  if (footerMode === 'eduform') {
+    // WD-116: 항목 번호(왼쪽)만 색 구분, 실제 교육 내용(오른쪽)은 흰 배경으로 분리
+    const eduRows = ['작업공법의 이해', '시공상세도면에 따른 세부 시공순서', '시공기술상의 주의사항']
+      .map((t, i) => el('tr', {}, el('td', { class: 'pr-edu-no', text: String(i + 1) }), el('td', { class: 'pr-edu-text', text: t })));
+    const eduTbl = el('table', { class: 'pr-edu-table' }, ...eduRows);
+    const selectedAcc = Array.isArray(day.riskAccTypes) ? day.riskAccTypes : [];
+    const accTbl = el('table', { class: 'pr-acc-table' },
+      el('tr', {}, ...ACC_TYPES.map((t) => el('th', { text: t }))),
+      el('tr', {}, ...ACC_TYPES.map((t, i) => {
+        const checked = selectedAcc.includes(t);
+        const kids = [];
+        if (checked) kids.push(el('span', { class: 'pr-acc-check', text: '✓' }));
+        if (i === ACC_TYPES.length - 1) kids.push(el('span', { class: 'pr-acc-hint', text: '※직접작성' }));
+        // WD-116: 미리보기에서는 칸을 직접 클릭해 체크 토글 가능(실제 인쇄본은 정적 출력이라 비활성)
+        const tdProps = opts.interactiveAcc ? { class: 'pr-acc-cell-clickable', onclick: () => opts.onToggleAcc && opts.onToggleAcc(t) } : {};
+        return el('td', tdProps, ...kids);
+      }))
+    );
+    trailingEl = el('div', { class: 'pr-eduform' },
+      el('div', { class: 'pr-sec-label', text: '■ 일일 안전교육 사항[건설기술진흥법 65조, 시행령 103조]' }),
+      eduTbl,
+      el('div', { class: 'pr-sec-label', text: '■ 예상 재해 유형' }),
+      accTbl
+    );
+  } else {
+    trailingEl = el('div', { class: 'pr-opinion-box' },
+      el('div', { class: 'pr-opinion-title', text: '* 근로자 의견청취 (현장 위험요인 제안 및 기타 건의사항)' })
+    );
+  }
+
+  return [el('div', { class: 'pr-top' }, topLeft, signTbl), riskTbl, workerTbl, trailingEl];
+}
+
+function printRiskAssessment(dk, footerMode, stamps, prefs) {
+  const container = document.getElementById('print-risk');
+  container.replaceChildren(...buildRiskPrintNodes(dk, footerMode, stamps, prefs));
+
+  const pageStyle = document.getElementById('print-page-style');
+  if (pageStyle) pageStyle.remove();
+
+  document.body.classList.add('printing-risk');
+  window.print();
+}
+window.addEventListener('afterprint', () => {
+  document.body.classList.remove('printing-risk');
+});
 
 // ---------- 관리자 로그인 / 로그아웃 ----------
 function openLogin() {

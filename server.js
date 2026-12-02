@@ -36,6 +36,7 @@ const GONGMUN_DIR = path.join(BASE_DATA_DIR, 'gongmun');
 const GONGMUN_BG_DIR = path.join(GONGMUN_DIR, 'bg');
 const GONGMUN_STAMP_DIR = path.join(GONGMUN_DIR, 'stamp');
 const GONGMUN_ATT_DIR = path.join(GONGMUN_DIR, 'att');
+const GONGMUN_IMG_DIR = path.join(GONGMUN_DIR, 'img');
 const GONGMUN_INDEX_FILE = path.join(GONGMUN_DIR, 'index.json');
 const GONGMUN_MAX_TEMPLATES = 30;
 const GONGMUN_MAX_BOXES = 60;
@@ -44,12 +45,15 @@ const GONGMUN_MAX_STAMPS = 10;
 const GONGMUN_MAX_ATTACHMENTS = 20;
 const GONGMUN_BG_MAX_BYTES = 6 * 1024 * 1024; // 6MB
 const GONGMUN_STAMP_MAX_BYTES = 1 * 1024 * 1024; // 1MB
+const GONGMUN_IMG_MAX_BYTES = 5 * 1024 * 1024; // 5MB
 const GONGMUN_ATT_ALLOWED_EXTS = new Set(['.pdf', '.jpg', '.jpeg', '.png', '.hwp', '.hwpx', '.xlsx', '.xls', '.docx', '.doc']);
 const GONGMUN_ATT_INLINE_EXTS = new Set(['.pdf', '.jpg', '.jpeg', '.png']);
 const GONGMUN_ATT_CATEGORIES = new Set(['cover', 'attach', 'enclosure', 'etc']);
 const GONGMUN_DOC_STATUSES = new Set(['draft', 'pending', 'sent']);
 const IMPORT_TEMPLATES_FILE = path.join(BASE_DATA_DIR, 'import-templates.json');
 const AI_CONFIG_FILE = path.join(BASE_DATA_DIR, 'ai-config.json');
+const RISK_STAMPS_FILE = path.join(BASE_DATA_DIR, 'risk-stamps.json');
+const RISK_STAMP_MAX_BYTES = 1 * 1024 * 1024; // 1MB
 const AI_PROVIDERS = new Set(['gemini', 'deepseek', 'lmstudio', 'opencode', 'custom']);
 
 // 모델명·주소는 사용자가 바꿀 수 있는 제안값임 (WD-82)
@@ -533,6 +537,44 @@ function cleanNotes(arr) {
   })).filter((n) => n.t);
 }
 
+// WD-108: 일일 위험성평가 (재해형태 고정 9종, 등급 상/중/하)
+const RISK_TYPES = new Set(['추락', '낙하/비래', '붕괴/도괴', '감전', '화재/폭발', '질식/중독', '협착/끼임', '전도/넘어짐', '기타']);
+const RISK_LEVELS = new Set(['상', '중', '하']);
+// WD-110: 일일 안전교육 서식의 "예상 재해 유형" 체크 (위 RISK_TYPES와 다른 별도 분류 체계)
+const ACC_TYPES = new Set(['추락', '깔림', '물체에 맞음', '화상', '끼임', '부딪힘', '감전', '기타']);
+
+function cleanRisk(arr) {
+  if (!Array.isArray(arr)) return [];
+  return arr.slice(0, 200).filter((n) => n && typeof n === 'object').map((n) => ({
+    id: str(n.id, 16) || crypto.randomBytes(4).toString('hex'),
+    workId: str(n.workId, 16),
+    workText: str(n.workText, 200),
+    risk: str(n.risk, 300),
+    type: RISK_TYPES.has(n.type) ? n.type : '기타',
+    level: RISK_LEVELS.has(n.level) ? n.level : '하',
+    measure: str(n.measure, 300),
+    source: (n.source === 'ai') ? 'ai' : 'manual',
+  })).filter((n) => n.risk || n.measure);
+}
+
+// WD-114: 작업현황(day.work)과 무관하게 사용자가 직접 추가하는 위험성평가 전용 상위 항목(예: "공통")
+function cleanRiskSections(arr) {
+  if (!Array.isArray(arr)) return [];
+  return arr.slice(0, 20).filter((n) => n && typeof n === 'object').map((n) => ({
+    id: str(n.id, 16) || crypto.randomBytes(4).toString('hex'),
+    t: str(n.t, 60),
+  })).filter((n) => n.t);
+}
+
+function cleanRiskAccTypes(arr) {
+  if (!Array.isArray(arr)) return [];
+  const seen = new Set();
+  for (const v of arr) {
+    if (typeof v === 'string' && ACC_TYPES.has(v)) seen.add(v);
+  }
+  return Array.from(seen);
+}
+
 function cleanDay(d) {
   const res = {
     work: cleanWork(d && d.work),
@@ -540,6 +582,9 @@ function cleanDay(d) {
     crew: cleanCrew(d && d.crew),
     material: cleanMaterial(d && d.material),
     notes: cleanNotes(d && d.notes),
+    risk: cleanRisk(d && d.risk),
+    riskAccTypes: cleanRiskAccTypes(d && d.riskAccTypes),
+    riskSections: cleanRiskSections(d && d.riskSections),
   };
   let adj = Number(d && d.mealAdj);
   if (!isNaN(adj)) {
@@ -590,6 +635,27 @@ function saveAiConfig(cfg) {
   const tmpPath = `${AI_CONFIG_FILE}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(cfg, null, 2), 'utf8');
   fs.renameSync(tmpPath, AI_CONFIG_FILE);
+}
+
+// WD-109: 위험성평가표 결재란 도장 이미지 (담당자/현장소장, 각 1장)
+function loadRiskStamps() {
+  try {
+    if (!fs.existsSync(RISK_STAMPS_FILE)) return { staff: null, director: null };
+    const parsed = JSON.parse(fs.readFileSync(RISK_STAMPS_FILE, 'utf8'));
+    return {
+      staff: typeof parsed.staff === 'string' ? parsed.staff : null,
+      director: typeof parsed.director === 'string' ? parsed.director : null,
+    };
+  } catch {
+    return { staff: null, director: null };
+  }
+}
+
+function saveRiskStamps(obj) {
+  fs.mkdirSync(BASE_DATA_DIR, { recursive: true });
+  const tmpPath = `${RISK_STAMPS_FILE}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(obj, null, 2), 'utf8');
+  fs.renameSync(tmpPath, RISK_STAMPS_FILE);
 }
 
 function getSafeAiConfig(cfg) {
@@ -996,6 +1062,9 @@ const isEmpty = (day) => !day || (
   (!day.crew || !day.crew.length) &&
   (!day.material || !day.material.length) &&
   (!day.notes || !day.notes.length) &&
+  (!day.risk || !day.risk.length) &&
+  (!day.riskAccTypes || !day.riskAccTypes.length) &&
+  (!day.riskSections || !day.riskSections.length) &&
   (!day.mealAdj || day.mealAdj === 0)
 );
 
@@ -2021,9 +2090,10 @@ function initGongmunDir() {
     if (!fs.existsSync(GONGMUN_BG_DIR)) fs.mkdirSync(GONGMUN_BG_DIR, { recursive: true });
     if (!fs.existsSync(GONGMUN_STAMP_DIR)) fs.mkdirSync(GONGMUN_STAMP_DIR, { recursive: true });
     if (!fs.existsSync(GONGMUN_ATT_DIR)) fs.mkdirSync(GONGMUN_ATT_DIR, { recursive: true });
+    if (!fs.existsSync(GONGMUN_IMG_DIR)) fs.mkdirSync(GONGMUN_IMG_DIR, { recursive: true });
 
     // 잔여 .tmp-* 파일 정리
-    for (const d of [GONGMUN_DIR, GONGMUN_BG_DIR, GONGMUN_STAMP_DIR, GONGMUN_ATT_DIR]) {
+    for (const d of [GONGMUN_DIR, GONGMUN_BG_DIR, GONGMUN_STAMP_DIR, GONGMUN_ATT_DIR, GONGMUN_IMG_DIR]) {
       if (fs.existsSync(d)) {
         for (const f of fs.readdirSync(d)) {
           if (f.startsWith('.tmp-') || f.startsWith('index.json.tmp-')) {
@@ -2052,9 +2122,40 @@ function initGongmunDir() {
     } else {
       saveGongmunIndexSync();
     }
+    cleanupOrphanGongmunImgFiles();
   } catch (err) {
     console.error('initGongmunDir error:', err);
   }
+}
+
+function readImageDimensions(buf, magic) {
+  try {
+    if (!buf) return { w: 0, h: 0 };
+    if (magic === 'png' && buf.length >= 24) {
+      return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
+    }
+    if (magic === 'jpg' && buf.length >= 4 && buf[0] === 0xFF && buf[1] === 0xD8) {
+      let i = 2;
+      while (i + 3 < buf.length) {
+        if (buf[i] !== 0xFF) { i++; continue; }
+        while (i < buf.length && buf[i] === 0xFF) i++;
+        if (i >= buf.length) break;
+        const marker = buf[i++];
+        if (marker === 0xD8 || marker === 0xD9 || marker === 0x00) continue;
+        if (i + 1 >= buf.length) break;
+        const segLen = buf.readUInt16BE(i);
+        if (segLen < 2 || i + segLen > buf.length) break;
+        if (marker >= 0xC0 && marker <= 0xCF && marker !== 0xC4 && marker !== 0xC8 && marker !== 0xCC) {
+          if (i + 6 < buf.length) {
+            return { w: buf.readUInt16BE(i + 5), h: buf.readUInt16BE(i + 3) };
+          }
+          break;
+        }
+        i += segLen;
+      }
+    }
+  } catch { }
+  return { w: 0, h: 0 };
 }
 
 function detectImageMagic(buf) {
@@ -2125,8 +2226,8 @@ function validateGongmunBox(b, idx) {
     return { error: `글상자 #${idx + 1}의 ID는 영문 소문자, 숫자, 하이픈 1~30자여야 합니다.` };
   }
   const kind = String(b.kind || '').trim();
-  if (kind !== 'text' && kind !== 'stamp') {
-    return { error: `글상자 #${idx + 1}의 종류는 'text' 또는 'stamp'여야 합니다.` };
+  if (kind !== 'text' && kind !== 'stamp' && kind !== 'image') {
+    return { error: `글상자 #${idx + 1}의 종류는 'text', 'stamp', 'image' 중 하나여야 합니다.` };
   }
   const x = Number(b.x);
   const y = Number(b.y);
@@ -2189,15 +2290,19 @@ function validateGongmunBox(b, idx) {
     }
   }
   const stampId = (b.stampId && typeof b.stampId === 'string' && /^[a-z0-9-]{1,30}$/.test(b.stampId)) ? b.stampId : null;
+  const imageId = (kind === 'image' && b.imageId && typeof b.imageId === 'string' && /^[a-z0-9-]{1,30}$/.test(b.imageId)) ? b.imageId : null;
+  if (kind === 'image' && !imageId) {
+    return { error: `이미지 상자 #${idx + 1}의 imageId가 올바르지 않습니다.` };
+  }
 
   let rotation = 0;
-  if (kind === 'stamp' && b.rotation !== undefined && b.rotation !== null && typeof b.rotation !== 'boolean' && String(b.rotation).trim() !== '') {
+  if ((kind === 'stamp' || kind === 'image') && b.rotation !== undefined && b.rotation !== null && typeof b.rotation !== 'boolean' && String(b.rotation).trim() !== '') {
     const rotNum = Number(b.rotation);
     if (Number.isFinite(rotNum) && rotNum >= -180 && rotNum <= 180) {
       rotation = Math.round(rotNum);
     }
   }
-  const keepRatio = kind === 'stamp' ? (b.keepRatio === undefined ? true : Boolean(b.keepRatio)) : false;
+  const keepRatio = (kind === 'stamp' || kind === 'image') ? (b.keepRatio === undefined ? true : Boolean(b.keepRatio)) : false;
   const printHide = (kind === 'stamp' && b.printHide === true);
 
   return {
@@ -2221,6 +2326,7 @@ function validateGongmunBox(b, idx) {
       docNoNumber,
       docNoValue,
       stampId,
+      imageId,
       rotation,
       keepRatio,
       printHide,
@@ -2273,6 +2379,43 @@ function cleanupOrphanGongmunBgFiles() {
     }
   } catch (err) {
     console.error('cleanupOrphanGongmunBgFiles error:', err);
+  }
+}
+
+function cleanupOrphanGongmunImgFiles() {
+  try {
+    if (!fs.existsSync(GONGMUN_IMG_DIR)) return;
+    const activeImageIds = new Set();
+    for (const t of gongmunStore.templates) {
+      if (t && Array.isArray(t.boxes)) {
+        for (const b of t.boxes) {
+          if (b && b.kind === 'image' && b.imageId) activeImageIds.add(b.imageId);
+        }
+      }
+    }
+    for (const d of gongmunStore.docs) {
+      if (d && Array.isArray(d.boxes)) {
+        for (const b of d.boxes) {
+          if (b && b.kind === 'image' && b.imageId) activeImageIds.add(b.imageId);
+        }
+      }
+    }
+    const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    for (const f of fs.readdirSync(GONGMUN_IMG_DIR)) {
+      if (f.startsWith('.tmp-')) continue;
+      const baseId = f.replace(/\.(png|jpg)$/i, '');
+      if (activeImageIds.has(baseId)) continue;
+      const fp = path.join(GONGMUN_IMG_DIR, f);
+      try {
+        const st = fs.statSync(fp);
+        if ((now - st.mtimeMs) > SEVEN_DAYS_MS) {
+          fs.unlinkSync(fp);
+        }
+      } catch { }
+    }
+  } catch (err) {
+    console.error('cleanupOrphanGongmunImgFiles error:', err);
   }
 }
 
@@ -3804,6 +3947,103 @@ async function handle(req, res) {
       return json(res, 200, { ok: true, stamps: gongmunStore.stamps });
     }
 
+    // 11-1. 이미지 상자 업로드: POST /api/gongmun/images (사무실/관리자, CSRF, 5MB PNG/JPEG, WD-104)
+    if (p === '/api/gongmun/images' && req.method === 'POST') {
+      if (!isOfficeAuthed(req)) return json(res, 401, { error: 'unauthorized' });
+      if (!checkCsrf(req)) return json(res, 403, { error: 'CSRF 검증 실패' });
+
+      const ctype = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+      if (ctype !== 'image/png' && ctype !== 'image/jpeg' && ctype !== 'image/jpg') {
+        return json(res, 400, { error: '지원되지 않는 Content-Type입니다. (image/png 또는 image/jpeg만 지원)' });
+      }
+
+      const contentLen = parseInt(req.headers['content-length'] || '0', 10);
+      if (Number.isFinite(contentLen) && contentLen > GONGMUN_IMG_MAX_BYTES) {
+        return json(res, 413, { error: '이미지 크기는 5MB 이하이어야 합니다.' });
+      }
+
+      const chunks = [];
+      let totalBytes = 0;
+      let tooLarge = false;
+      try {
+        await new Promise((resolve, reject) => {
+          req.on('data', (chunk) => {
+            if (tooLarge) return;
+            totalBytes += chunk.length;
+            if (totalBytes > GONGMUN_IMG_MAX_BYTES) {
+              tooLarge = true;
+              return resolve();
+            }
+            chunks.push(chunk);
+          });
+          req.on('end', resolve);
+          req.on('error', reject);
+        });
+      } catch {
+        return json(res, 400, { error: '이미지 본문을 읽는 중 오류가 발생했습니다.' });
+      }
+
+      if (tooLarge) {
+        return json(res, 413, { error: '이미지 크기는 5MB 이하이어야 합니다.' });
+      }
+      const buf = Buffer.concat(chunks);
+      if (buf.length === 0) {
+        return json(res, 400, { error: '빈 이미지(0바이트)는 업로드할 수 없습니다.' });
+      }
+
+      const magic = detectImageMagic(buf);
+      if (magic !== 'png' && magic !== 'jpg') {
+        return json(res, 400, { error: '지원되지 않는 이미지 형식입니다. (PNG/JPEG만 지원)' });
+      }
+
+      const imageId = 'img-' + crypto.randomBytes(6).toString('hex');
+      const fileName = `${imageId}.${magic}`;
+      const targetPath = safeJoinGongmun(GONGMUN_IMG_DIR, fileName);
+      if (!targetPath) {
+        return json(res, 400, { error: '경로 오류가 감지되었습니다.' });
+      }
+
+      if (!fs.existsSync(GONGMUN_IMG_DIR)) fs.mkdirSync(GONGMUN_IMG_DIR, { recursive: true });
+      const tmpPath = targetPath + `.tmp-${crypto.randomBytes(4).toString('hex')}`;
+      fs.writeFileSync(tmpPath, buf);
+      fs.renameSync(tmpPath, targetPath);
+
+      const dims = readImageDimensions(buf, magic);
+      return json(res, 200, { ok: true, imageId, w: dims.w, h: dims.h });
+    }
+
+    // 11-2. 이미지 상자 조회: GET /api/gongmun/images/<id> (사무실/관리자, WD-104)
+    if ((gm = /^\/api\/gongmun\/images\/([^/]+)$/.exec(p)) && req.method === 'GET') {
+      if (!isOfficeAuthed(req)) return json(res, 401, { error: 'unauthorized' });
+
+      const targetId = gm[1];
+      if (!isValidGongmunId(targetId)) {
+        return json(res, 400, { error: '유효하지 않은 이미지 ID입니다.' });
+      }
+
+      let foundPath = null;
+      let foundExt = null;
+      for (const ext of ['png', 'jpg']) {
+        const fp = safeJoinGongmun(GONGMUN_IMG_DIR, `${targetId}.${ext}`);
+        if (fp && fs.existsSync(fp)) {
+          foundPath = fp;
+          foundExt = ext;
+          break;
+        }
+      }
+      if (!foundPath) {
+        return json(res, 404, { error: '이미지를 찾을 수 없습니다.' });
+      }
+
+      res.writeHead(200, {
+        'Content-Type': foundExt === 'png' ? 'image/png' : 'image/jpeg',
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'private, max-age=3600',
+      });
+      fs.createReadStream(foundPath).pipe(res);
+      return;
+    }
+
     // 12. 도장 이미지 스트림: GET /api/gongmun/stamp/<id> (사무실/관리자)
     if ((gm = /^\/api\/gongmun\/stamp\/([^/]+)$/.exec(p)) && req.method === 'GET') {
       if (!isOfficeAuthed(req)) return json(res, 401, { error: 'unauthorized' });
@@ -3931,6 +4171,528 @@ async function handle(req, res) {
       }
       saveGongmunIndexSync();
       return json(res, 200, { ok: true });
+    }
+
+    // 14-1. 공문 자료 내보내기: GET /api/gongmun/export?att=1 (관리자 전용, WD-103)
+    if (p === '/api/gongmun/export' && req.method === 'GET') {
+      if (!authed(req)) {
+        return json(res, isOfficeAuthed(req) ? 403 : 401, { error: isOfficeAuthed(req) ? 'forbidden' : 'unauthorized' });
+      }
+
+      const includeAtt = (url.searchParams.get('att') === '1');
+      const siteId = String(process.env.WD_SITE_ID || 'main').replace(/[^a-zA-Z0-9_-]/g, '') || 'main';
+      const siteName = (data && data.settings && typeof data.settings.siteName === 'string') ? data.settings.siteName : '';
+      const kstStr = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
+      const downloadName = `gongmun-${siteId}-${kstStr}.wdgongmun.json`;
+
+      const files = {};
+      const missing = [];
+      let attTotalBytes = 0;
+      const MAX_EXPORT_ATT_BYTES = 200 * 1024 * 1024;
+
+      const templatesCopy = JSON.parse(JSON.stringify(gongmunStore.templates || []));
+      const stampsCopy = JSON.parse(JSON.stringify(gongmunStore.stamps || []));
+      const docsCopy = JSON.parse(JSON.stringify(gongmunStore.docs || []));
+
+      for (const t of templatesCopy) {
+        const bgF = (t && t.bg && t.bg.file) ? String(t.bg.file) : (t && t.bgFile ? String(t.bgFile) : '');
+        if (bgF) {
+          const baseBg = path.basename(bgF);
+          const bgPath = safeJoinGongmun(GONGMUN_BG_DIR, baseBg);
+          if (bgPath && fs.existsSync(bgPath)) {
+            files[`bg/${baseBg}`] = fs.readFileSync(bgPath).toString('base64');
+          } else {
+            missing.push(`bg/${baseBg}`);
+          }
+        }
+      }
+
+      for (const s of stampsCopy) {
+        if (s && s.file) {
+          const stPath = safeJoinGongmun(GONGMUN_STAMP_DIR, path.basename(String(s.file)));
+          if (stPath && fs.existsSync(stPath)) {
+            files[`stamp/${path.basename(String(s.file))}`] = fs.readFileSync(stPath).toString('base64');
+          } else {
+            missing.push(`stamp/${path.basename(String(s.file))}`);
+          }
+        }
+      }
+
+      for (const d of docsCopy) {
+        if (!includeAtt) {
+          d.attachments = [];
+          continue;
+        }
+        const atts = Array.isArray(d.attachments) ? d.attachments : [];
+        const docAttDir = safeJoinGongmun(GONGMUN_ATT_DIR, String(d.id || ''));
+        for (const a of atts) {
+          if (!a || !docAttDir) continue;
+          const baseF = a.file ? path.basename(String(a.file)) : ((a.id && a.ext) ? `${a.id}${a.ext}` : '');
+          if (!baseF) continue;
+          const attPath = safeJoinGongmun(docAttDir, baseF);
+          if (attPath && fs.existsSync(attPath)) {
+            const st = fs.statSync(attPath);
+            if (attTotalBytes + st.size > MAX_EXPORT_ATT_BYTES) {
+              return json(res, 413, { error: '첨부 합계가 200MB를 넘습니다. 첨부 없이 내보내세요.' });
+            }
+            attTotalBytes += st.size;
+            files[`att/${d.id}/${baseF}`] = fs.readFileSync(attPath).toString('base64');
+          } else {
+            missing.push(`att/${d.id}/${baseF}`);
+          }
+        }
+      }
+
+      const imgIdSet = new Set();
+      for (const t of templatesCopy) {
+        if (t && Array.isArray(t.boxes)) {
+          for (const bx of t.boxes) {
+            if (bx && bx.kind === 'image' && bx.imageId) imgIdSet.add(bx.imageId);
+          }
+        }
+      }
+      for (const d of docsCopy) {
+        if (d && Array.isArray(d.boxes)) {
+          for (const bx of d.boxes) {
+            if (bx && bx.kind === 'image' && bx.imageId) imgIdSet.add(bx.imageId);
+          }
+        }
+      }
+      for (const imgId of imgIdSet) {
+        if (!isValidGongmunId(imgId)) continue;
+        let found = false;
+        for (const ext of ['png', 'jpg']) {
+          const fname = `${imgId}.${ext}`;
+          const imgPath = safeJoinGongmun(GONGMUN_IMG_DIR, fname);
+          if (imgPath && fs.existsSync(imgPath)) {
+            files[`img/${fname}`] = fs.readFileSync(imgPath).toString('base64');
+            found = true;
+            break;
+          }
+        }
+        if (!found) {
+          missing.push(`img/${imgId}`);
+        }
+      }
+
+      const bundle = {
+        format: 'wd-gongmun-bundle',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        siteName,
+        templates: templatesCopy,
+        docs: docsCopy,
+        stamps: stampsCopy,
+        files,
+        missing,
+      };
+      const outBuf = Buffer.from(JSON.stringify(bundle), 'utf8');
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${downloadName}"`,
+        'Content-Length': outBuf.length,
+        'Cache-Control': 'no-store',
+      });
+      res.end(outBuf);
+      return;
+    }
+
+    // 14-2. 공문 자료 가져오기: POST /api/gongmun/import?mode=overwrite (관리자 전용 + CSRF, WD-103)
+    if (p === '/api/gongmun/import' && req.method === 'POST') {
+      if (!authed(req)) {
+        return json(res, isOfficeAuthed(req) ? 403 : 401, { error: isOfficeAuthed(req) ? 'forbidden' : 'unauthorized' });
+      }
+      if (!checkCsrf(req)) return json(res, 403, { error: 'CSRF 검증 실패' });
+
+      let body;
+      try {
+        body = await readBody(req, 300 * 1024 * 1024);
+      } catch (err) {
+        const isBig = err && String(err.message || '').toLowerCase().includes('large');
+        return json(res, isBig ? 413 : 400, { error: isBig ? '가져오기 번들 크기가 300MB를 초과했습니다.' : '요청 본문이 올바른 JSON 형식이 아닙니다.' });
+      }
+
+      if (!body || typeof body !== 'object' || Array.isArray(body) ||
+          body.format !== 'wd-gongmun-bundle' || body.version !== 1 ||
+          !Array.isArray(body.templates) || !Array.isArray(body.docs) || !Array.isArray(body.stamps)) {
+        return json(res, 400, { error: '유효한 공문 번들 형식(wd-gongmun-bundle v1)이 아닙니다.' });
+      }
+
+      const mode = (url.searchParams.get('mode') === 'overwrite') ? 'overwrite' : 'skip';
+      const filesObj = (body.files && typeof body.files === 'object' && !Array.isArray(body.files)) ? body.files : {};
+
+      // files 키 경로 조작 사전 검사 (절대경로, .., 역슬래시 거부)
+      for (const fk of Object.keys(filesObj)) {
+        if (typeof fk !== 'string' || fk.includes('..') || fk.includes('\\') || path.isAbsolute(fk) || /^[a-zA-Z]:/.test(fk)) {
+          return json(res, 400, { error: `허용되지 않은 번들 파일 경로입니다: ${String(fk).slice(0, 60)}` });
+        }
+      }
+
+      const nextTemplates = JSON.parse(JSON.stringify(gongmunStore.templates || []));
+      const nextStamps = JSON.parse(JSON.stringify(gongmunStore.stamps || []));
+      const nextDocs = JSON.parse(JSON.stringify(gongmunStore.docs || []));
+
+      const added = { templates: 0, docs: 0, stamps: 0, attachments: 0, images: 0 };
+      const skipped = { templates: 0, docs: 0, stamps: 0, attachments: 0, images: 0 };
+      const overwritten = { templates: 0, docs: 0, stamps: 0, attachments: 0 };
+      const warnings = [];
+
+      const pendingMoves = []; // { tmpPath, finalPath }
+      const overwriteAttDocs = new Map(); // docId -> { dir, keepFiles: Set }
+
+      try {
+        // 1) 도장 검증 및 임시 파일 생성
+        for (const rawS of body.stamps) {
+          if (!rawS || typeof rawS !== 'object' || !isValidGongmunId(rawS.id)) {
+            throw Object.assign(new Error('번들의 도장 ID가 올바르지 않습니다.'), { statusCode: 400 });
+          }
+          const existIdx = nextStamps.findIndex((x) => x.id === rawS.id);
+          if (existIdx >= 0 && mode === 'skip') {
+            skipped.stamps++;
+            continue;
+          }
+          if (existIdx < 0 && nextStamps.length >= GONGMUN_MAX_STAMPS) {
+            throw Object.assign(new Error(`도장 최대 개수(${GONGMUN_MAX_STAMPS}개)를 초과했습니다.`), { statusCode: 400 });
+          }
+
+          const sName = String(rawS.name || '').trim().slice(0, 40);
+          if (!sName) {
+            throw Object.assign(new Error(`도장(${rawS.id}) 이름이 비어 있습니다.`), { statusCode: 400 });
+          }
+
+          const targetFile = `${rawS.id}.png`;
+          const b64Key = rawS.file ? `stamp/${path.basename(String(rawS.file))}` : `stamp/${targetFile}`;
+          const b64 = filesObj[b64Key];
+          if (typeof b64 !== 'string' || !b64) {
+            throw Object.assign(new Error(`도장(${rawS.id}) 이미지 데이터가 번들에 없습니다.`), { statusCode: 400 });
+          }
+          const buf = Buffer.from(b64, 'base64');
+          if (buf.length > GONGMUN_STAMP_MAX_BYTES || detectImageMagic(buf) !== 'png') {
+            throw Object.assign(new Error(`도장(${rawS.id}) 이미지는 1MB 이하의 유효한 PNG여야 합니다.`), { statusCode: 400 });
+          }
+
+          const finalPath = safeJoinGongmun(GONGMUN_STAMP_DIR, targetFile);
+          if (!finalPath) throw Object.assign(new Error('도장 경로 오류'), { statusCode: 400 });
+          const tmpPath = finalPath + `.tmp-${crypto.randomBytes(4).toString('hex')}`;
+          fs.writeFileSync(tmpPath, buf);
+          pendingMoves.push({ tmpPath, finalPath });
+
+          const stampObj = {
+            id: rawS.id,
+            name: sName,
+            file: targetFile,
+            w: Math.max(1, parseInt(rawS.w, 10) || 100),
+            h: Math.max(1, parseInt(rawS.h, 10) || 100),
+            updatedAt: rawS.updatedAt || new Date().toISOString(),
+          };
+          if (existIdx >= 0) {
+            nextStamps[existIdx] = stampObj;
+            overwritten.stamps++;
+          } else {
+            nextStamps.push(stampObj);
+            added.stamps++;
+          }
+        }
+
+        // 2) 양식 검증 및 임시 파일 생성
+        for (const rawT of body.templates) {
+          if (!rawT || typeof rawT !== 'object' || !isValidGongmunId(rawT.id)) {
+            throw Object.assign(new Error('번들의 양식 ID가 올바르지 않습니다.'), { statusCode: 400 });
+          }
+          const existIdx = nextTemplates.findIndex((x) => x.id === rawT.id);
+          if (existIdx >= 0 && mode === 'skip') {
+            skipped.templates++;
+            continue;
+          }
+          if (existIdx < 0 && nextTemplates.length >= GONGMUN_MAX_TEMPLATES) {
+            throw Object.assign(new Error(`양식 최대 개수(${GONGMUN_MAX_TEMPLATES}개)를 초과했습니다.`), { statusCode: 400 });
+          }
+
+          const tName = String(rawT.name || '').trim().slice(0, 60);
+          if (!tName) {
+            throw Object.assign(new Error(`양식(${rawT.id}) 이름이 비어 있습니다.`), { statusCode: 400 });
+          }
+          const boxesRes = validateGongmunBoxes(rawT.boxes);
+          if (boxesRes.error) {
+            throw Object.assign(new Error(`양식(${rawT.id}) 글상자 오류: ${boxesRes.error}`), { statusCode: 400 });
+          }
+
+          let targetBgFile = '';
+          const rawBgFile = (rawT.bg && rawT.bg.file) ? String(rawT.bg.file) : (rawT.bgFile ? String(rawT.bgFile) : '');
+          if (rawBgFile) {
+            const b64Key = `bg/${path.basename(rawBgFile)}`;
+            const b64 = filesObj[b64Key];
+            if (typeof b64 !== 'string' || !b64) {
+              throw Object.assign(new Error(`양식(${rawT.id}) 배경 이미지가 번들에 없습니다.`), { statusCode: 400 });
+            }
+            const buf = Buffer.from(b64, 'base64');
+            const magic = detectImageMagic(buf);
+            if (buf.length > GONGMUN_BG_MAX_BYTES || (magic !== 'png' && magic !== 'jpg')) {
+              throw Object.assign(new Error(`양식(${rawT.id}) 배경은 6MB 이하의 PNG/JPG여야 합니다.`), { statusCode: 400 });
+            }
+            targetBgFile = `${rawT.id}.${magic}`;
+            const finalBgPath = safeJoinGongmun(GONGMUN_BG_DIR, targetBgFile);
+            if (!finalBgPath) throw Object.assign(new Error('배경 경로 오류'), { statusCode: 400 });
+            const tmpBgPath = finalBgPath + `.tmp-${crypto.randomBytes(4).toString('hex')}`;
+            fs.writeFileSync(tmpBgPath, buf);
+            pendingMoves.push({ tmpPath: tmpBgPath, finalPath: finalBgPath });
+          }
+
+          const tplPaper = rawT.paper === 'A4' || !rawT.paper ? 'A4' : String(rawT.paper);
+          if (tplPaper !== 'A4') {
+            throw Object.assign(new Error(`양식(${rawT.id})의 지원되는 용지는 A4만 가능합니다.`), { statusCode: 400 });
+          }
+
+          const docNoRaw = (rawT.docNo && typeof rawT.docNo === 'object') ? rawT.docNo : {};
+          const rawNext = parseInt(docNoRaw.next, 10);
+          const rawPad = parseInt(docNoRaw.pad, 10);
+          const rawBgW = (rawT.bg && rawT.bg.w !== undefined) ? rawT.bg.w : rawT.bgW;
+          const rawBgH = (rawT.bg && rawT.bg.h !== undefined) ? rawT.bg.h : rawT.bgH;
+          const tplObj = {
+            id: rawT.id,
+            name: tName,
+            bg: {
+              file: targetBgFile,
+              w: Math.max(0, parseInt(rawBgW, 10) || 0),
+              h: Math.max(0, parseInt(rawBgH, 10) || 0),
+            },
+            paper: tplPaper,
+            orientation: rawT.orientation === 'landscape' ? 'landscape' : 'portrait',
+            docNo: {
+              prefix: String(docNoRaw.prefix || '').slice(0, 40),
+              next: (Number.isInteger(rawNext) && rawNext >= 1 && rawNext <= 999999) ? rawNext : 1,
+              pad: (Number.isInteger(rawPad) && rawPad >= 0 && rawPad <= 6) ? rawPad : 0,
+            },
+            boxes: boxesRes.boxes,
+            updatedAt: rawT.updatedAt || new Date().toISOString(),
+          };
+          if (rawT.createdAt) tplObj.createdAt = rawT.createdAt;
+          if (existIdx >= 0) {
+            nextTemplates[existIdx] = tplObj;
+            overwritten.templates++;
+          } else {
+            nextTemplates.push(tplObj);
+            added.templates++;
+          }
+        }
+
+        const tplIdSet = new Set(nextTemplates.map((t) => t.id));
+        const stampIdSet = new Set(nextStamps.map((s) => s.id));
+
+        // 3) 작성본 + 첨부 검증 및 임시 파일 생성
+        for (const rawD of body.docs) {
+          if (!rawD || typeof rawD !== 'object' || !isValidGongmunId(rawD.id)) {
+            throw Object.assign(new Error('번들의 작성본 ID가 올바르지 않습니다.'), { statusCode: 400 });
+          }
+          const existIdx = nextDocs.findIndex((x) => x.id === rawD.id);
+          if (existIdx >= 0 && mode === 'skip') {
+            skipped.docs++;
+            const skAtts = Array.isArray(rawD.attachments) ? rawD.attachments.length : 0;
+            skipped.attachments += skAtts;
+            continue;
+          }
+          if (existIdx < 0 && nextDocs.length >= GONGMUN_MAX_DOCS) {
+            throw Object.assign(new Error(`작성본 최대 개수(${GONGMUN_MAX_DOCS}개)를 초과했습니다.`), { statusCode: 400 });
+          }
+
+          const dTitle = String(rawD.title || '').trim().slice(0, 80) || '제목 없음';
+          const boxesRes = validateGongmunBoxes(rawD.boxes);
+          if (boxesRes.error) {
+            throw Object.assign(new Error(`작성본(${rawD.id}) 글상자 오류: ${boxesRes.error}`), { statusCode: 400 });
+          }
+
+          if (rawD.templateId && !tplIdSet.has(rawD.templateId)) {
+            warnings.push(`작성본 '${dTitle}'(${rawD.id})의 양식(${rawD.templateId})이 존재하지 않습니다.`);
+          }
+          for (const bx of boxesRes.boxes) {
+            if (bx.kind === 'stamp' && bx.stampId && !stampIdSet.has(bx.stampId)) {
+              warnings.push(`작성본 '${dTitle}'(${rawD.id})의 도장(${bx.stampId})이 존재하지 않습니다.`);
+            }
+          }
+
+          const rawAtts = Array.isArray(rawD.attachments) ? rawD.attachments : [];
+          if (rawAtts.length > GONGMUN_MAX_ATTACHMENTS) {
+            throw Object.assign(new Error(`작성본(${rawD.id}) 첨부는 최대 ${GONGMUN_MAX_ATTACHMENTS}개까지 가능합니다.`), { statusCode: 400 });
+          }
+
+          const importedAtts = [];
+          const docAttDir = safeJoinGongmun(GONGMUN_ATT_DIR, rawD.id);
+          if (!docAttDir) throw Object.assign(new Error('첨부 디렉터리 경로 오류'), { statusCode: 400 });
+
+          if (rawAtts.length > 0) {
+            if (!fs.existsSync(docAttDir)) fs.mkdirSync(docAttDir, { recursive: true });
+            const keepFiles = new Set();
+            for (const rawA of rawAtts) {
+              if (!rawA || typeof rawA !== 'object' || !isValidGongmunAttId(rawA.id)) {
+                throw Object.assign(new Error(`작성본(${rawD.id}) 첨부 ID가 올바르지 않습니다.`), { statusCode: 400 });
+              }
+              const origName = path.basename(String(rawA.name || rawA.file || 'file')).replace(/[\\/:*?"<>|\r\n]/g, '_').slice(0, 120);
+              const ext = (typeof rawA.ext === 'string' && rawA.ext ? rawA.ext : path.extname(String(rawA.file || origName))).toLowerCase();
+              if (!GONGMUN_ATT_ALLOWED_EXTS.has(ext)) {
+                throw Object.assign(new Error(`허용되지 않은 첨부 확장자입니다: ${ext || '(없음)'}`), { statusCode: 400 });
+              }
+              const srcFile = rawA.file ? path.basename(String(rawA.file)) : `${rawA.id}${ext}`;
+              const b64Key = `att/${rawD.id}/${srcFile}`;
+              const b64 = filesObj[b64Key];
+              if (typeof b64 !== 'string') {
+                throw Object.assign(new Error(`작성본(${rawD.id}) 첨부(${origName}) 파일 데이터가 번들에 없습니다.`), { statusCode: 400 });
+              }
+              const buf = Buffer.from(b64, 'base64');
+              const safeAttFile = `${rawA.id}${ext}`;
+              const finalAttPath = safeJoinGongmun(docAttDir, safeAttFile);
+              if (!finalAttPath) throw Object.assign(new Error('첨부 파일 경로 오류'), { statusCode: 400 });
+              const tmpAttPath = finalAttPath + `.tmp-${crypto.randomBytes(4).toString('hex')}`;
+              fs.writeFileSync(tmpAttPath, buf);
+              pendingMoves.push({ tmpPath: tmpAttPath, finalPath: finalAttPath });
+              keepFiles.add(safeAttFile);
+
+              importedAtts.push({
+                id: rawA.id,
+                name: origName,
+                category: GONGMUN_ATT_CATEGORIES.has(rawA.category) ? rawA.category : 'attach',
+                size: buf.length,
+                ext,
+                uploadedAt: rawA.uploadedAt || new Date().toISOString(),
+                uploader: typeof rawA.uploader === 'string' ? rawA.uploader.slice(0, 40) : '',
+              });
+              if (existIdx >= 0) overwritten.attachments++;
+              else added.attachments++;
+            }
+            if (existIdx >= 0) {
+              overwriteAttDocs.set(rawD.id, { dir: docAttDir, keepFiles });
+            }
+          }
+
+          // 덮어쓰기인데 번들에 첨부가 없으면 기존 첨부 유지
+          const finalAttachments = (existIdx >= 0 && rawAtts.length === 0)
+            ? (Array.isArray(nextDocs[existIdx].attachments) ? nextDocs[existIdx].attachments : [])
+            : importedAtts;
+
+          const dStatus = getGongmunDocStatus(rawD);
+          const dSentAt = (dStatus === 'sent' && rawD.sentAt) ? rawD.sentAt : null;
+          const dNow = new Date().toISOString();
+          const docObj = {
+            id: rawD.id,
+            templateId: typeof rawD.templateId === 'string' ? rawD.templateId : '',
+            title: String(rawD.title || '').trim().slice(0, 100) || '제목 없음',
+            boxes: boxesRes.boxes,
+            docNoValue: String(rawD.docNoValue || '').trim().slice(0, 60),
+            docNoNumber: (rawD.docNoNumber !== undefined && rawD.docNoNumber !== null) ? String(rawD.docNoNumber).trim().slice(0, 40) : '',
+            createdAt: rawD.createdAt || dNow,
+            updatedAt: rawD.updatedAt || dNow,
+            author: String(rawD.author || '').trim().slice(0, 40),
+            status: dStatus,
+            sentAt: dSentAt,
+            attachments: finalAttachments,
+          };
+          if (existIdx >= 0) {
+            nextDocs[existIdx] = docObj;
+            overwritten.docs++;
+          } else {
+            nextDocs.push(docObj);
+            added.docs++;
+          }
+        }
+
+        // 3-1) 번들 이미지 상자 파일 검증 및 임시 파일 생성 (WD-104)
+        const referencedImgIds = new Set();
+        for (const t of body.templates) {
+          if (t && Array.isArray(t.boxes)) {
+            for (const bx of t.boxes) {
+              if (bx && bx.kind === 'image' && bx.imageId) referencedImgIds.add(bx.imageId);
+            }
+          }
+        }
+        for (const d of body.docs) {
+          if (d && Array.isArray(d.boxes)) {
+            for (const bx of d.boxes) {
+              if (bx && bx.kind === 'image' && bx.imageId) referencedImgIds.add(bx.imageId);
+            }
+          }
+        }
+        for (const fk of Object.keys(filesObj)) {
+          if (fk.startsWith('img/')) {
+            const base = path.basename(fk).replace(/\.(png|jpg|jpeg)$/i, '');
+            if (isValidGongmunId(base)) referencedImgIds.add(base);
+          }
+        }
+        if (referencedImgIds.size > 0 && !fs.existsSync(GONGMUN_IMG_DIR)) {
+          fs.mkdirSync(GONGMUN_IMG_DIR, { recursive: true });
+        }
+        for (const imgId of referencedImgIds) {
+          if (!isValidGongmunId(imgId)) {
+            throw Object.assign(new Error(`번들의 이미지 ID가 올바르지 않습니다: ${imgId}`), { statusCode: 400 });
+          }
+          // 번들 내 해당 ID의 이미지 데이터 탐색
+          let b64 = null;
+          for (const ext of ['png', 'jpg', 'jpeg']) {
+            const k = `img/${imgId}.${ext}`;
+            if (typeof filesObj[k] === 'string' && filesObj[k]) {
+              b64 = filesObj[k];
+              break;
+            }
+          }
+          if (!b64) continue;
+
+          const buf = Buffer.from(b64, 'base64');
+          const magic = detectImageMagic(buf);
+          if (buf.length > GONGMUN_IMG_MAX_BYTES || (magic !== 'png' && magic !== 'jpg')) {
+            throw Object.assign(new Error(`번들 이미지(${imgId})는 5MB 이하의 유효한 PNG/JPEG여야 합니다.`), { statusCode: 400 });
+          }
+
+          // 이미 대상 서버에 같은 ID 이미지가 있으면 덮지 않고 건너뜀
+          const existsAlready = ['png', 'jpg'].some((ext) => {
+            const fp = safeJoinGongmun(GONGMUN_IMG_DIR, `${imgId}.${ext}`);
+            return fp && fs.existsSync(fp);
+          });
+          if (existsAlready) {
+            skipped.images++;
+            continue;
+          }
+
+          const finalImgPath = safeJoinGongmun(GONGMUN_IMG_DIR, `${imgId}.${magic}`);
+          if (!finalImgPath) throw Object.assign(new Error('이미지 경로 오류'), { statusCode: 400 });
+          const tmpImgPath = finalImgPath + `.tmp-${crypto.randomBytes(4).toString('hex')}`;
+          fs.writeFileSync(tmpImgPath, buf);
+          pendingMoves.push({ tmpPath: tmpImgPath, finalPath: finalImgPath });
+          added.images++;
+        }
+
+        // 4) 적용 전 현재 index.json 백업
+        if (fs.existsSync(GONGMUN_INDEX_FILE)) {
+          const preName = `index.json.preimport-${Date.now()}`;
+          fs.copyFileSync(GONGMUN_INDEX_FILE, path.join(GONGMUN_DIR, preName));
+        }
+
+        // 5) 덮어쓰기 문서의 구 첨부 정리 및 임시 파일 일괄 rename
+        for (const [, info] of overwriteAttDocs.entries()) {
+          if (fs.existsSync(info.dir)) {
+            for (const f of fs.readdirSync(info.dir)) {
+              if (!f.includes('.tmp-') && !info.keepFiles.has(f)) {
+                try { fs.unlinkSync(path.join(info.dir, f)); } catch { }
+              }
+            }
+          }
+        }
+        for (const mv of pendingMoves) {
+          fs.renameSync(mv.tmpPath, mv.finalPath);
+        }
+
+        // 6) 메모리 스토어 갱신 및 저장
+        gongmunStore.templates = nextTemplates;
+        gongmunStore.stamps = nextStamps;
+        gongmunStore.docs = nextDocs;
+        saveGongmunIndexSync();
+
+        return json(res, 200, { ok: true, added, skipped, overwritten, warnings });
+      } catch (err) {
+        // 실패 시 임시 파일 정리, gongmunStore 불변
+        for (const mv of pendingMoves) {
+          try { if (fs.existsSync(mv.tmpPath)) fs.unlinkSync(mv.tmpPath); } catch { }
+        }
+        const status = err && err.statusCode ? err.statusCode : 500;
+        return json(res, status, { error: err && err.message ? err.message : '공문 자료 가져오기 중 오류가 발생했습니다.' });
+      }
     }
 
     // 15. 공문 AI 설정 상태 조회: GET /api/gongmun/ai/status (사무실/관리자, 키·주소 미노출, WD-100)
@@ -4374,6 +5136,106 @@ async function handle(req, res) {
         aiParseInProgress = false;
       }
     }
+
+    // WD-108: 공종별 일일 위험성평가 AI 생성
+    if (p === '/api/ai/risk-gen' && req.method === 'POST') {
+      let body;
+      try {
+        body = await readBody(req, 64 * 1024);
+      } catch {
+        return json(res, 400, { error: '올바른 JSON 요청이 아닙니다.' });
+      }
+
+      const workText = typeof body.workText === 'string' ? body.workText.trim().slice(0, 200) : '';
+      if (!workText) {
+        return json(res, 400, { error: '공종/작업명을 입력하세요.' });
+      }
+
+      const ctx = (body.context && typeof body.context === 'object') ? body.context : {};
+      const ctxLines = [];
+      const crewTxt = Array.isArray(ctx.crew)
+        ? ctx.crew.filter((c) => c && (c.job || c.loc)).slice(0, 50).map((c) => `${str(c.job, 50)}${c.count ? ' ' + str(c.count, 20) + '명' : ''}${c.loc ? '(' + str(c.loc, 50) + ')' : ''}`).join(', ')
+        : '';
+      if (crewTxt) ctxLines.push(`- 투입 인원: ${crewTxt}`);
+      const equipTxt = Array.isArray(ctx.equip)
+        ? ctx.equip.filter((e) => e && (e.name || e.loc)).slice(0, 50).map((e) => `${str(e.name, 50)}${e.spec ? '(' + str(e.spec, 50) + ')' : ''}${e.loc ? ' @' + str(e.loc, 50) : ''}`).join(', ')
+        : '';
+      if (equipTxt) ctxLines.push(`- 투입 장비: ${equipTxt}`);
+      const materialTxt = Array.isArray(ctx.material)
+        ? ctx.material.filter((m) => m && m.kind).slice(0, 50).map((m) => str(m.kind, 50)).join(', ')
+        : '';
+      if (materialTxt) ctxLines.push(`- 투입 자재: ${materialTxt}`);
+      const ctxPrompt = ctxLines.length ? `\n\n[오늘 현장 정보]\n${ctxLines.join('\n')}` : '';
+
+      // WD-111: 상위항목(재해형태) 고정 선택 및 기존/사용자 입력 내용 기반 재생성 힌트
+      const hintTypeRaw = typeof body.hintType === 'string' ? body.hintType.trim() : '';
+      const fixedType = RISK_TYPES.has(hintTypeRaw) ? hintTypeRaw : '';
+      const hintText = typeof body.hintText === 'string' ? body.hintText.trim().slice(0, 300) : '';
+      const hintLines = [];
+      if (fixedType) hintLines.push(`- "type"(재해형태)은 반드시 "${fixedType}"로 고정하여 출력하세요. 다른 값으로 바꾸지 마세요.`);
+      if (hintText) hintLines.push(`- 아래 "참고 내용"을 핵심으로 삼아 더 구체적이고 자연스러운 문장으로 다듬어 작성하세요 (그대로 복사하지 말고 개선/보완하세요):\n  참고 내용: ${hintText}`);
+      const hintPrompt = hintLines.length ? `\n\n[사용자 보완 지시]\n${hintLines.join('\n')}` : '';
+
+      const clientKey = getAiRateKey(req);
+      if (!checkAiRateLimit(clientKey)) {
+        return json(res, 429, { error: 'rate_limited', message: 'AI 요청이 너무 빈번합니다 (분당 최대 6회). 잠시 후 다시 시도하세요.' });
+      }
+
+      const cfg = loadAiConfig();
+      if (!isGongmunAiConfigured(cfg)) {
+        return json(res, 400, { error: 'ai_not_configured', message: 'AI 설정(주소/모델/키)이 완료되지 않았습니다. 설정에서 AI를 먼저 구성하세요.' });
+      }
+
+      // WD-108: 무료/로컬 provider는 길이 제한을 넉넉히, 유료 provider는 짧게 (세부 차등은 추후 백로그)
+      const FREE_OR_LOCAL_PROVIDERS = new Set(['gemini', 'lmstudio']);
+      const riskLen = FREE_OR_LOCAL_PROVIDERS.has(cfg.provider) ? 100 : 50;
+      const measureLen = FREE_OR_LOCAL_PROVIDERS.has(cfg.provider) ? 100 : 50;
+
+      const systemPrompt = `당신은 건설현장 안전관리 전문가입니다. 주어진 공종/작업명에 대한 일일 위험성평가 항목 1개를 생성하세요.
+
+출력 규칙:
+1. 반드시 유효한 JSON 객체 하나만 출력하세요. 마크다운 코드 블록이나 설명문은 절대 포함하지 마세요.
+2. 출력 JSON 스키마: { "risk": "유해위험요인 (공백 포함 ${riskLen}자 이내)", "type": "재해형태", "level": "위험등급", "measure": "위험성 감소대책 (공백 포함 ${measureLen}자 이내)" }
+3. "type"(재해형태)은 다음 중 하나만 선택: 추락, 낙하/비래, 붕괴/도괴, 감전, 화재/폭발, 질식/중독, 협착/끼임, 전도/넘어짐, 기타
+4. "level"(위험등급)은 심각성과 빈도를 고려해 '상', '중', '하' 중 가장 타당한 하나를 선택하세요.
+5. "risk"는 해당 공종에서 실제로 발생 가능한 유해위험요인을 구체적이고 간결한 문장으로 작성하세요.
+6. "measure"는 "risk"를 예방하기 위한 구체적인 안전대책을 간결한 문장으로 작성하세요.${ctxPrompt}${hintPrompt}`;
+
+      let result;
+      try {
+        result = await callAiChatCompletions(cfg, [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: `공종/작업명: ${workText}` },
+        ], { jsonMode: true, temperature: 0.5 });
+      } catch {
+        return json(res, 502, { error: 'ai_unreachable', message: 'AI 서비스에 연결할 수 없습니다.' });
+      }
+
+      if (!result.ok) {
+        return json(res, result.status, { error: result.error, message: result.message });
+      }
+
+      const choice = result.data.choices && result.data.choices[0];
+      const rawContent = choice && choice.message && choice.message.content;
+      const parsedObj = parseAiJsonObject(rawContent);
+      if (!parsedObj) {
+        return json(res, 502, { error: 'ai_bad_output', message: 'AI 응답을 JSON으로 변환할 수 없습니다.' });
+      }
+
+      let riskVal = str(parsedObj.risk, 300).trim();
+      let measureVal = str(parsedObj.measure, 300).trim();
+      if (riskVal.length > riskLen) riskVal = riskVal.slice(0, riskLen);
+      if (measureVal.length > measureLen) measureVal = measureVal.slice(0, measureLen);
+
+      return json(res, 200, {
+        ok: true,
+        risk: riskVal,
+        type: fixedType || (RISK_TYPES.has(parsedObj.type) ? parsedObj.type : '기타'),
+        level: RISK_LEVELS.has(parsedObj.level) ? parsedObj.level : '하',
+        measure: measureVal,
+      });
+    }
+
     if (p === '/api/me') return json(res, 200, { ok: true });
 
     // WD-72: 작업일보 PDF 양식(템플릿) 목록 조회
@@ -4482,6 +5344,45 @@ async function handle(req, res) {
         };
       }
       return json(res, 200, { ok: true, settings: getPublicSettings() });
+    }
+
+    // WD-109: 위험성평가표 결재란 도장 이미지 (관리자 전용)
+    if (p === '/api/risk-stamps' && req.method === 'GET') {
+      return json(res, 200, loadRiskStamps());
+    }
+
+    let rsm;
+    if ((rsm = /^\/api\/risk-stamps\/(staff|director)$/.exec(p)) && req.method === 'PUT') {
+      const role = rsm[1];
+      let body;
+      try {
+        body = await readBody(req, 2 * 1024 * 1024);
+      } catch {
+        return json(res, 400, { error: '올바른 JSON 요청이 아닙니다.' });
+      }
+      const image = typeof body.image === 'string' ? body.image.trim() : '';
+      if (!image) return json(res, 400, { error: '이미지 데이터가 필요합니다.' });
+      const parsed = parseDataUrl(image);
+      if (!parsed) return json(res, 400, { error: '올바른 이미지 데이터 URL이 아닙니다.' });
+      const magic = detectImageMagic(parsed.buffer);
+      if (magic !== 'png' && magic !== 'jpg') {
+        return json(res, 400, { error: 'PNG 또는 JPEG 이미지만 업로드할 수 있습니다.' });
+      }
+      if (parsed.buffer.length > RISK_STAMP_MAX_BYTES) {
+        return json(res, 400, { error: `이미지 크기는 ${Math.floor(RISK_STAMP_MAX_BYTES / 1024 / 1024)}MB 이하여야 합니다.` });
+      }
+      const current = loadRiskStamps();
+      current[role] = image;
+      saveRiskStamps(current);
+      return json(res, 200, { ok: true });
+    }
+
+    if ((rsm = /^\/api\/risk-stamps\/(staff|director)$/.exec(p)) && req.method === 'DELETE') {
+      const role = rsm[1];
+      const current = loadRiskStamps();
+      current[role] = null;
+      saveRiskStamps(current);
+      return json(res, 200, { ok: true });
     }
 
     if (p === '/api/geocode' && req.method === 'GET') {
