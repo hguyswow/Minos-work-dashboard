@@ -30,6 +30,10 @@
 
 > 공문 화면의 회사명·주소·도장은 모두 가상의 예시(○○건설)입니다.
 
+| 일일 위험성평가 입력 (공종별 AI 생성) | TBM 일지 출력 설정 (실시간 미리보기) |
+|---|---|
+| ![위험성평가 입력](docs/screenshots/10-risk-assess.png) | ![TBM 일지 출력](docs/screenshots/11-risk-print.png) |
+
 ---
 
 ## 0. Windows 설치 프로그램 (간편 설치본)
