@@ -1,5 +1,6 @@
 'use strict';
 // 작업현황 대시보드 서버 (v2) — 외부 패키지 없이 Node.js만으로 동작
+const APP_VERSION = '1.10.0';
 if (process.env.WD_SITE_CHILD !== '1') {
   require('./gateway.js');
   return;
@@ -37,12 +38,14 @@ const GONGMUN_BG_DIR = path.join(GONGMUN_DIR, 'bg');
 const GONGMUN_STAMP_DIR = path.join(GONGMUN_DIR, 'stamp');
 const GONGMUN_ATT_DIR = path.join(GONGMUN_DIR, 'att');
 const GONGMUN_IMG_DIR = path.join(GONGMUN_DIR, 'img');
+const GONGMUN_BGLIB_DIR = path.join(GONGMUN_DIR, 'bg-lib');
 const GONGMUN_INDEX_FILE = path.join(GONGMUN_DIR, 'index.json');
 const GONGMUN_MAX_TEMPLATES = 30;
 const GONGMUN_MAX_BOXES = 60;
 const GONGMUN_MAX_DOCS = 2000;
 const GONGMUN_MAX_STAMPS = 10;
 const GONGMUN_MAX_ATTACHMENTS = 20;
+const GONGMUN_MAX_BGLIB = 50;
 const GONGMUN_BG_MAX_BYTES = 6 * 1024 * 1024; // 6MB
 const GONGMUN_STAMP_MAX_BYTES = 1 * 1024 * 1024; // 1MB
 const GONGMUN_IMG_MAX_BYTES = 5 * 1024 * 1024; // 5MB
@@ -54,6 +57,8 @@ const IMPORT_TEMPLATES_FILE = path.join(BASE_DATA_DIR, 'import-templates.json');
 const AI_CONFIG_FILE = path.join(BASE_DATA_DIR, 'ai-config.json');
 const RISK_STAMPS_FILE = path.join(BASE_DATA_DIR, 'risk-stamps.json');
 const RISK_STAMP_MAX_BYTES = 1 * 1024 * 1024; // 1MB
+const RISK_PHOTO_DIR = path.join(BASE_DATA_DIR, 'risk-photos'); // WD-126: TBM 사진대지(일자별 사진 최대 6장, dayrep doc2.js 2x3 그리드 모델 참고)
+const RISK_PHOTO_MAX_BYTES = 3 * 1024 * 1024; // 3MB (클라이언트에서 리사이즈 후 업로드)
 const AI_PROVIDERS = new Set(['gemini', 'deepseek', 'lmstudio', 'opencode', 'custom']);
 
 // 모델명·주소는 사용자가 바꿀 수 있는 제안값임 (WD-82)
@@ -595,6 +600,12 @@ function cleanDay(d) {
       res.mealAdj = adj;
     }
   }
+  const riskRequest = str(d && d.riskRequest, 300);
+  if (riskRequest) res.riskRequest = riskRequest;
+  const rawTbmPhotos = Array.isArray(d && d.tbmPhotos) ? d.tbmPhotos : [];
+  res.tbmPhotos = Array.from({ length: 6 }, (_, i) => (rawTbmPhotos[i] === 'jpg' || rawTbmPhotos[i] === 'png') ? rawTbmPhotos[i] : '');
+  const tbmPhotoPlace = str(d && d.tbmPhotoPlace, 60);
+  if (tbmPhotoPlace) res.tbmPhotoPlace = tbmPhotoPlace;
   return res;
 }
 
@@ -656,6 +667,19 @@ function saveRiskStamps(obj) {
   const tmpPath = `${RISK_STAMPS_FILE}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(obj, null, 2), 'utf8');
   fs.renameSync(tmpPath, RISK_STAMPS_FILE);
+}
+
+// WD-126: TBM 사진대지 — 일자별 사진 파일은 data.json이 아닌 디스크에 원본 보관
+function riskPhotoDayDir(dk) {
+  return path.join(RISK_PHOTO_DIR, dk);
+}
+function findRiskPhotoFile(dk, slot) {
+  const dir = riskPhotoDayDir(dk);
+  for (const ext of ['jpg', 'png']) {
+    const fp = path.join(dir, `${slot}.${ext}`);
+    if (fs.existsSync(fp)) return { path: fp, ext };
+  }
+  return null;
 }
 
 function getSafeAiConfig(cfg) {
@@ -1065,6 +1089,8 @@ const isEmpty = (day) => !day || (
   (!day.risk || !day.risk.length) &&
   (!day.riskAccTypes || !day.riskAccTypes.length) &&
   (!day.riskSections || !day.riskSections.length) &&
+  (!day.tbmPhotos || !day.tbmPhotos.some(Boolean)) &&
+  !day.tbmPhotoPlace &&
   (!day.mealAdj || day.mealAdj === 0)
 );
 
@@ -1725,6 +1751,7 @@ function getPublicSettings() {
   const rainLimit = (typeof s.rainLimit === 'number' && Number.isFinite(s.rainLimit) && s.rainLimit >= 0) ? s.rainLimit : 1;
   const equipCols = [1, 2, 3].includes(Number(s.equipCols)) ? Number(s.equipCols) : 1;
   const layout = normalizeLayout(s.layout, equipCols);
+  const si = s.siteInfo || {};
   return {
     siteName: s.siteName || '',
     place: s.place ? { name: s.place.name || '' } : null,
@@ -1732,6 +1759,14 @@ function getPublicSettings() {
     rainLimit,
     equipCols: layout.cols,
     layout,
+    siteInfo: {
+      constructionType: si.constructionType || '',
+      contractAmount: si.contractAmount || '',
+      schedule: si.schedule || '',
+      scope: si.scope || '',
+      progressRate: si.progressRate || '',
+      overview: si.overview || '',
+    },
   };
 }
 
@@ -2091,9 +2126,10 @@ function initGongmunDir() {
     if (!fs.existsSync(GONGMUN_STAMP_DIR)) fs.mkdirSync(GONGMUN_STAMP_DIR, { recursive: true });
     if (!fs.existsSync(GONGMUN_ATT_DIR)) fs.mkdirSync(GONGMUN_ATT_DIR, { recursive: true });
     if (!fs.existsSync(GONGMUN_IMG_DIR)) fs.mkdirSync(GONGMUN_IMG_DIR, { recursive: true });
+    if (!fs.existsSync(GONGMUN_BGLIB_DIR)) fs.mkdirSync(GONGMUN_BGLIB_DIR, { recursive: true });
 
     // 잔여 .tmp-* 파일 정리
-    for (const d of [GONGMUN_DIR, GONGMUN_BG_DIR, GONGMUN_STAMP_DIR, GONGMUN_ATT_DIR, GONGMUN_IMG_DIR]) {
+    for (const d of [GONGMUN_DIR, GONGMUN_BG_DIR, GONGMUN_STAMP_DIR, GONGMUN_ATT_DIR, GONGMUN_IMG_DIR, GONGMUN_BGLIB_DIR]) {
       if (fs.existsSync(d)) {
         for (const f of fs.readdirSync(d)) {
           if (f.startsWith('.tmp-') || f.startsWith('index.json.tmp-')) {
@@ -2103,28 +2139,91 @@ function initGongmunDir() {
       }
     }
 
-    gongmunStore = { templates: [], docs: [], stamps: [] };
+    gongmunStore = { templates: [], docs: [], stamps: [], bgLibrary: [], bgLibDeletedTplIds: [] };
     if (fs.existsSync(GONGMUN_INDEX_FILE)) {
       try {
         const raw = fs.readFileSync(GONGMUN_INDEX_FILE, 'utf8');
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object' && Array.isArray(parsed.templates) && Array.isArray(parsed.docs) && Array.isArray(parsed.stamps)) {
           gongmunStore = parsed;
+          if (!Array.isArray(gongmunStore.bgLibrary)) gongmunStore.bgLibrary = [];
+          if (!Array.isArray(gongmunStore.bgLibDeletedTplIds)) gongmunStore.bgLibDeletedTplIds = [];
         } else {
           throw new Error('Invalid gongmun index structure');
         }
       } catch (e) {
         const corruptName = `index.json.corrupt-${Date.now()}`;
         try { fs.copyFileSync(GONGMUN_INDEX_FILE, path.join(GONGMUN_DIR, corruptName)); } catch { }
-        gongmunStore = { templates: [], docs: [], stamps: [] };
+        gongmunStore = { templates: [], docs: [], stamps: [], bgLibrary: [], bgLibDeletedTplIds: [] };
         saveGongmunIndexSync();
       }
     } else {
       saveGongmunIndexSync();
     }
     cleanupOrphanGongmunImgFiles();
+    syncTemplatesToBgLibrary();
   } catch (err) {
     console.error('initGongmunDir error:', err);
+  }
+}
+
+function syncTemplatesToBgLibrary(onlyTemplateId = null) {
+  try {
+    if (!Array.isArray(gongmunStore.bgLibrary)) gongmunStore.bgLibrary = [];
+    if (!Array.isArray(gongmunStore.bgLibDeletedTplIds)) gongmunStore.bgLibDeletedTplIds = [];
+    const deletedSet = new Set(gongmunStore.bgLibDeletedTplIds);
+    let changed = false;
+
+    for (const tpl of gongmunStore.templates || []) {
+      if (!tpl || !tpl.id || !tpl.bg || !tpl.bg.file) continue;
+      if (onlyTemplateId && tpl.id !== onlyTemplateId) continue;
+      if (!onlyTemplateId && deletedSet.has(tpl.id)) continue;
+      if (gongmunStore.bgLibrary.length >= GONGMUN_MAX_BGLIB) break;
+
+      const srcPath = safeJoinGongmun(GONGMUN_BG_DIR, path.basename(String(tpl.bg.file)));
+      if (!srcPath || !fs.existsSync(srcPath)) continue;
+
+      let buf;
+      try { buf = fs.readFileSync(srcPath); } catch { continue; }
+      const magic = detectImageMagic(buf);
+      if (magic !== 'png' && magic !== 'jpg') continue;
+
+      const hash = crypto.createHash('sha256').update(buf).digest('hex');
+      const dup = gongmunStore.bgLibrary.some((b) => b && (b.sourceTemplateId === tpl.id || b.sha256 === hash));
+      if (dup) continue;
+
+      const bgId = 'bglib-' + crypto.randomBytes(5).toString('hex');
+      const fileName = `${bgId}.${magic}`;
+      const dstPath = safeJoinGongmun(GONGMUN_BGLIB_DIR, fileName);
+      if (!dstPath) continue;
+
+      if (!fs.existsSync(GONGMUN_BGLIB_DIR)) fs.mkdirSync(GONGMUN_BGLIB_DIR, { recursive: true });
+      const tmpPath = dstPath + `.tmp-${crypto.randomBytes(4).toString('hex')}`;
+      fs.writeFileSync(tmpPath, buf);
+      fs.renameSync(tmpPath, dstPath);
+
+      const dims = readImageDimensions(buf, magic);
+      gongmunStore.bgLibrary.push({
+        id: bgId,
+        name: `${tpl.name || tpl.id} 배경`.slice(0, 60),
+        file: fileName,
+        ext: magic,
+        w: dims.w || 0,
+        h: dims.h || 0,
+        size: buf.length,
+        orientation: tpl.orientation === 'landscape' ? 'landscape' : 'portrait',
+        sourceTemplateId: tpl.id,
+        sha256: hash,
+        createdAt: tpl.updatedAt || new Date().toISOString(),
+      });
+      changed = true;
+    }
+
+    if (changed) {
+      saveGongmunIndexSync();
+    }
+  } catch (err) {
+    console.error('syncTemplatesToBgLibrary error:', err);
   }
 }
 
@@ -2623,6 +2722,7 @@ async function handle(req, res) {
       host: os.hostname(),
       ips,
       dev: IS_DEV,
+      version: APP_VERSION,
       startedAt: SERVER_STARTED_AT,
       stale: isServerStale(),
       backup: getBackupStatus(),
@@ -3279,10 +3379,17 @@ async function handle(req, res) {
       if (!foundFile) {
         return json(res, 404, { error: '배경 이미지를 찾을 수 없습니다.' });
       }
-      res.writeHead(200, {
+      const headers = {
         'Content-Type': foundExt === 'png' ? 'image/png' : 'image/jpeg',
+        'X-Content-Type-Options': 'nosniff',
         'Cache-Control': 'no-cache',
-      });
+      };
+      if (url.searchParams.get('download') === '1') {
+        const tpl = gongmunStore.templates.find((t) => t.id === targetId);
+        const dlName = ((tpl && tpl.name) ? tpl.name.replace(/[\\/:*?"<>|\r\n]/g, '_') : targetId) + `.${foundExt}`;
+        headers['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(dlName)}`;
+      }
+      res.writeHead(200, headers);
       fs.createReadStream(foundFile).pipe(res);
       return;
     }
@@ -3347,6 +3454,12 @@ async function handle(req, res) {
       if (body.bg && typeof body.bg === 'object') {
         bg.w = Math.max(0, parseInt(body.bg.w, 10) || 0);
         bg.h = Math.max(0, parseInt(body.bg.h, 10) || 0);
+        const scaleNum = parseFloat(body.bg.scale);
+        bg.scale = Number.isFinite(scaleNum) ? Math.max(50, Math.min(200, scaleNum)) : (Number.isFinite(bg.scale) ? bg.scale : 100);
+        const offXNum = parseFloat(body.bg.offsetXPct);
+        bg.offsetXPct = Number.isFinite(offXNum) ? Math.max(-30, Math.min(30, offXNum)) : (Number.isFinite(bg.offsetXPct) ? bg.offsetXPct : 0);
+        const offYNum = parseFloat(body.bg.offsetYPct);
+        bg.offsetYPct = Number.isFinite(offYNum) ? Math.max(-30, Math.min(30, offYNum)) : (Number.isFinite(bg.offsetYPct) ? bg.offsetYPct : 0);
       }
 
       // bgDataUrl 처리
@@ -3401,7 +3514,13 @@ async function handle(req, res) {
       } else {
         gongmunStore.templates.push(template);
       }
+      if (body.bgDataUrl && Array.isArray(gongmunStore.bgLibDeletedTplIds)) {
+        gongmunStore.bgLibDeletedTplIds = gongmunStore.bgLibDeletedTplIds.filter((id) => id !== targetId);
+      }
       saveGongmunIndexSync();
+      if (body.bgDataUrl) {
+        syncTemplatesToBgLibrary(targetId);
+      }
       return json(res, 200, { ok: true, template });
     }
 
@@ -3494,6 +3613,70 @@ async function handle(req, res) {
       // updatedAt은 변경하지 않음 (목록 정렬 유지)
       saveGongmunIndexSync();
       return json(res, 200, { ok: true, id: doc.id, status: doc.status, sentAt: doc.sentAt });
+    }
+
+    // 6-1b. 작성본 제목·문서번호 빠른 수정: PATCH /api/gongmun/docs/<id>/meta (사무실/관리자, WD-105)
+    if ((gm = /^\/api\/gongmun\/docs\/([^/]+)\/meta$/.exec(p)) && req.method === 'PATCH') {
+      if (!isOfficeAuthed(req)) return json(res, 401, { error: 'unauthorized' });
+      if (!checkCsrf(req)) return json(res, 403, { error: 'CSRF 검증 실패' });
+
+      const targetId = gm[1];
+      if (!isValidGongmunId(targetId)) {
+        return json(res, 400, { error: '유효하지 않은 문서 ID입니다.' });
+      }
+      const doc = gongmunStore.docs.find((d) => d.id === targetId);
+      if (!doc) {
+        return json(res, 404, { error: '작성본을 찾을 수 없습니다.' });
+      }
+
+      let body;
+      try {
+        body = await readBody(req);
+      } catch {
+        return json(res, 400, { error: '본문 형식이 올바르지 않습니다.' });
+      }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        return json(res, 400, { error: '올바른 JSON 객체가 아닙니다.' });
+      }
+
+      const hasTitle = Object.prototype.hasOwnProperty.call(body, 'title');
+      const hasDocNo = Object.prototype.hasOwnProperty.call(body, 'docNoValue');
+      if (!hasTitle && !hasDocNo) {
+        return json(res, 400, { error: '수정할 항목(title 또는 docNoValue)이 필요합니다.' });
+      }
+
+      if (hasTitle) {
+        const nextTitle = String(body.title ?? '').trim();
+        if (!nextTitle || nextTitle.length > 100) {
+          return json(res, 400, { error: '문서 제목은 1~100자 이내여야 합니다.' });
+        }
+        doc.title = nextTitle;
+      }
+
+      if (hasDocNo) {
+        const nextDocNo = String(body.docNoValue ?? '').trim().slice(0, 60);
+        doc.docNoValue = nextDocNo;
+        doc.docNoNumber = nextDocNo;
+        if (Array.isArray(doc.boxes)) {
+          for (const bx of doc.boxes) {
+            if (bx && bx.auto === 'docNo') {
+              bx.docPrefix = '';
+              bx.docNoNumber = nextDocNo;
+              bx.docNoValue = nextDocNo;
+              bx.text = nextDocNo;
+            }
+          }
+        }
+      }
+
+      saveGongmunIndexSync();
+      return json(res, 200, {
+        ok: true,
+        id: doc.id,
+        title: doc.title,
+        docNoValue: doc.docNoValue || '',
+        boxes: doc.boxes,
+      });
     }
 
     // 6-2. 작성본 첨부 업로드: POST /api/gongmun/docs/<id>/attachments (사무실/관리자, 스트리밍)
@@ -3873,8 +4056,8 @@ async function handle(req, res) {
       }
 
       const templateId = String(body.templateId || '').trim();
-      if (!templateId || !isValidGongmunId(templateId)) {
-        return json(res, 400, { error: '유효한 양식 ID(templateId)가 필요합니다.' });
+      if (templateId && !isValidGongmunId(templateId)) {
+        return json(res, 400, { error: '유효하지 않은 양식 ID(templateId)입니다.' });
       }
 
       const title = String(body.title || '').trim();
@@ -3897,6 +4080,90 @@ async function handle(req, res) {
       const preservedSentAt = (existingDoc && preservedStatus === 'sent' && existingDoc.sentAt) ? existingDoc.sentAt : null;
       const preservedAttachments = (existingDoc && Array.isArray(existingDoc.attachments)) ? existingDoc.attachments : [];
 
+      let docBg = existingDoc && existingDoc.bg ? { ...existingDoc.bg } : null;
+      let docOrientation = (body.orientation === 'landscape' || body.orientation === 'portrait')
+        ? body.orientation
+        : (existingDoc && existingDoc.orientation ? existingDoc.orientation : null);
+
+      if (body.bgLibId) {
+        const libId = String(body.bgLibId).trim();
+        const libItem = (gongmunStore.bgLibrary || []).find((b) => b.id === libId);
+        if (libItem && libItem.file) {
+          const srcPath = safeJoinGongmun(GONGMUN_BGLIB_DIR, path.basename(String(libItem.file)));
+          if (srcPath && fs.existsSync(srcPath)) {
+            const buf = fs.readFileSync(srcPath);
+            const magic = detectImageMagic(buf);
+            if (magic === 'png' || magic === 'jpg') {
+              const fileName = `${targetId}.${magic}`;
+              const dstPath = safeJoinGongmun(GONGMUN_BG_DIR, fileName);
+              if (dstPath) {
+                const tmpBg = dstPath + `.tmp-${crypto.randomBytes(4).toString('hex')}`;
+                fs.writeFileSync(tmpBg, buf);
+                fs.renameSync(tmpBg, dstPath);
+                docBg = { file: fileName, w: libItem.w || 0, h: libItem.h || 0 };
+                if (!docOrientation) docOrientation = libItem.orientation || 'portrait';
+              }
+            }
+          }
+        }
+      } else if (body.bgDataUrl) {
+        const parsed = parseDataUrl(body.bgDataUrl);
+        if (!parsed || parsed.buffer.length > GONGMUN_BG_MAX_BYTES) {
+          return json(res, 400, { error: '유효한 배경 이미지(6MB 이하)가 아닙니다.' });
+        }
+        const magic = detectImageMagic(parsed.buffer);
+        if (magic !== 'png' && magic !== 'jpg') {
+          return json(res, 400, { error: '배경 이미지는 PNG/JPEG만 지원합니다.' });
+        }
+        const fileName = `${targetId}.${magic}`;
+        const dstPath = safeJoinGongmun(GONGMUN_BG_DIR, fileName);
+        if (dstPath) {
+          const tmpBg = dstPath + `.tmp-${crypto.randomBytes(4).toString('hex')}`;
+          fs.writeFileSync(tmpBg, parsed.buffer);
+          fs.renameSync(tmpBg, dstPath);
+          const dims = readImageDimensions(parsed.buffer, magic);
+          docBg = { file: fileName, w: dims.w || 0, h: dims.h || 0 };
+        }
+      } else if (body.copyBgFromDocId) {
+        const srcDocId = String(body.copyBgFromDocId).trim();
+        if (isValidGongmunId(srcDocId)) {
+          const srcDoc = (gongmunStore.docs || []).find((d) => d.id === srcDocId);
+          if (srcDoc && srcDoc.bg && srcDoc.bg.file) {
+            const srcPath = safeJoinGongmun(GONGMUN_BG_DIR, path.basename(String(srcDoc.bg.file)));
+            if (srcPath && fs.existsSync(srcPath)) {
+              const buf = fs.readFileSync(srcPath);
+              const magic = detectImageMagic(buf);
+              if (magic === 'png' || magic === 'jpg') {
+                const fileName = `${targetId}.${magic}`;
+                const dstPath = safeJoinGongmun(GONGMUN_BG_DIR, fileName);
+                if (dstPath) {
+                  const tmpBg = dstPath + `.tmp-${crypto.randomBytes(4).toString('hex')}`;
+                  fs.writeFileSync(tmpBg, buf);
+                  fs.renameSync(tmpBg, dstPath);
+                  docBg = { file: fileName, w: srcDoc.bg.w || 0, h: srcDoc.bg.h || 0 };
+                }
+              }
+            }
+          }
+          if (srcDoc && !docOrientation && (srcDoc.orientation === 'landscape' || srcDoc.orientation === 'portrait')) {
+            docOrientation = srcDoc.orientation;
+          }
+        }
+      } else if (body.clearBg === true) {
+        docBg = null;
+      }
+
+      if (existingDoc && existingDoc.bg && existingDoc.bg.file) {
+        const prevFile = path.basename(String(existingDoc.bg.file));
+        const nextFile = docBg && docBg.file ? path.basename(String(docBg.file)) : '';
+        if (prevFile && prevFile !== nextFile) {
+          try {
+            const prevPath = safeJoinGongmun(GONGMUN_BG_DIR, prevFile);
+            if (prevPath && fs.existsSync(prevPath)) fs.unlinkSync(prevPath);
+          } catch {}
+        }
+      }
+
       const doc = {
         id: targetId,
         templateId,
@@ -3911,6 +4178,8 @@ async function handle(req, res) {
         sentAt: preservedSentAt,
         attachments: preservedAttachments,
       };
+      if (docBg) doc.bg = docBg;
+      if (docOrientation) doc.orientation = docOrientation;
 
       if (existingIdx >= 0) {
         gongmunStore.docs[existingIdx] = doc;
@@ -3937,6 +4206,159 @@ async function handle(req, res) {
         try { fs.rmSync(docAttDir, { recursive: true, force: true }); } catch { }
       }
       cleanupOrphanGongmunBgFiles();
+      saveGongmunIndexSync();
+      return json(res, 200, { ok: true });
+    }
+
+    // 10-1. 배경 보관함 목록: GET /api/gongmun/backgrounds (사무실/관리자 조회, WD-106/107)
+    if (p === '/api/gongmun/backgrounds' && req.method === 'GET') {
+      if (!isOfficeAuthed(req)) return json(res, 401, { error: 'unauthorized' });
+      return json(res, 200, { ok: true, backgrounds: gongmunStore.bgLibrary || [] });
+    }
+
+    // 10-2. 배경 보관함 등록 (신규 업로드 또는 기존 양식에서 복사): POST /api/gongmun/backgrounds (관리자 전용 + CSRF, WD-106)
+    if (p === '/api/gongmun/backgrounds' && req.method === 'POST') {
+      if (!authed(req)) {
+        return json(res, isOfficeAuthed(req) ? 403 : 401, { error: isOfficeAuthed(req) ? 'forbidden' : 'unauthorized' });
+      }
+      if (!checkCsrf(req)) return json(res, 403, { error: 'CSRF 검증 실패' });
+
+      if (!Array.isArray(gongmunStore.bgLibrary)) gongmunStore.bgLibrary = [];
+      if (gongmunStore.bgLibrary.length >= GONGMUN_MAX_BGLIB) {
+        return json(res, 400, { error: `배경 보관함은 최대 ${GONGMUN_MAX_BGLIB}개까지 저장할 수 있습니다.` });
+      }
+
+      let body;
+      try {
+        body = await readBody(req, 10 * 1024 * 1024);
+      } catch {
+        return json(res, 400, { error: '요청 본문이 너무 크거나 올바른 JSON이 아닙니다.' });
+      }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        return json(res, 400, { error: '올바른 JSON 객체가 아닙니다.' });
+      }
+
+      let buf = null;
+      let magic = null;
+      let bgName = String(body.name || '').trim().slice(0, 60);
+      let orientation = body.orientation === 'landscape' ? 'landscape' : 'portrait';
+
+      if (body.fromTemplateId) {
+        const tplId = String(body.fromTemplateId).trim();
+        if (!isValidGongmunId(tplId)) {
+          return json(res, 400, { error: '유효하지 않은 양식 ID입니다.' });
+        }
+        const tpl = gongmunStore.templates.find((t) => t.id === tplId);
+        if (!tpl || !tpl.bg || !tpl.bg.file) {
+          return json(res, 404, { error: '해당 양식 또는 배경 이미지를 찾을 수 없습니다.' });
+        }
+        const srcPath = safeJoinGongmun(GONGMUN_BG_DIR, path.basename(String(tpl.bg.file)));
+        if (!srcPath || !fs.existsSync(srcPath)) {
+          return json(res, 404, { error: '양식의 배경 이미지 파일이 디스크에 없습니다.' });
+        }
+        buf = fs.readFileSync(srcPath);
+        magic = detectImageMagic(buf);
+        if (!bgName) bgName = `${tpl.name} 배경`.slice(0, 60);
+        orientation = tpl.orientation === 'landscape' ? 'landscape' : 'portrait';
+      } else if (body.bgDataUrl) {
+        const parsed = parseDataUrl(body.bgDataUrl);
+        if (!parsed) {
+          return json(res, 400, { error: '유효한 이미지 data URL 형식이 아닙니다.' });
+        }
+        if (parsed.buffer.length > GONGMUN_BG_MAX_BYTES) {
+          return json(res, 400, { error: '배경 이미지 크기는 6MB 이하이어야 합니다.' });
+        }
+        buf = parsed.buffer;
+        magic = detectImageMagic(buf);
+      } else {
+        return json(res, 400, { error: 'bgDataUrl 또는 fromTemplateId 중 하나가 필요합니다.' });
+      }
+
+      if (!buf || (magic !== 'png' && magic !== 'jpg')) {
+        return json(res, 400, { error: '배경 이미지는 6MB 이하의 PNG/JPEG만 지원합니다.' });
+      }
+      if (!bgName) bgName = `배경 ${new Date().toISOString().slice(0, 10)}`;
+
+      const bgId = 'bglib-' + crypto.randomBytes(5).toString('hex');
+      const fileName = `${bgId}.${magic}`;
+      const targetPath = safeJoinGongmun(GONGMUN_BGLIB_DIR, fileName);
+      if (!targetPath) return json(res, 400, { error: '경로 오류가 감지되었습니다.' });
+
+      if (!fs.existsSync(GONGMUN_BGLIB_DIR)) fs.mkdirSync(GONGMUN_BGLIB_DIR, { recursive: true });
+      const tmpPath = targetPath + `.tmp-${crypto.randomBytes(4).toString('hex')}`;
+      fs.writeFileSync(tmpPath, buf);
+      fs.renameSync(tmpPath, targetPath);
+
+      const dims = readImageDimensions(buf, magic);
+      const entry = {
+        id: bgId,
+        name: bgName,
+        file: fileName,
+        ext: magic,
+        w: dims.w || 0,
+        h: dims.h || 0,
+        size: buf.length,
+        orientation,
+        createdAt: new Date().toISOString(),
+      };
+      gongmunStore.bgLibrary.unshift(entry);
+      saveGongmunIndexSync();
+      return json(res, 200, { ok: true, background: entry });
+    }
+
+    // 10-3. 배경 보관함 이미지 조회/PC 저장: GET /api/gongmun/backgrounds/<id> (사무실/관리자, WD-106/107)
+    if ((gm = /^\/api\/gongmun\/backgrounds\/([^/]+)$/.exec(p)) && req.method === 'GET') {
+      if (!isOfficeAuthed(req)) return json(res, 401, { error: 'unauthorized' });
+      const targetId = gm[1];
+      if (!isValidGongmunId(targetId)) {
+        return json(res, 400, { error: '유효하지 않은 배경 ID입니다.' });
+      }
+      const item = (gongmunStore.bgLibrary || []).find((b) => b.id === targetId);
+      if (!item || !item.file) {
+        return json(res, 404, { error: '배경을 찾을 수 없습니다.' });
+      }
+      const filePath = safeJoinGongmun(GONGMUN_BGLIB_DIR, path.basename(String(item.file)));
+      if (!filePath || !fs.existsSync(filePath)) {
+        return json(res, 404, { error: '배경 파일이 디스크에 없습니다.' });
+      }
+
+      const headers = {
+        'Content-Type': item.ext === 'png' ? 'image/png' : 'image/jpeg',
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'no-cache',
+      };
+      if (url.searchParams.get('download') === '1') {
+        const dlName = (item.name || targetId).replace(/[\\/:*?"<>|\r\n]/g, '_') + `.${item.ext || 'png'}`;
+        headers['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(dlName)}`;
+      }
+      res.writeHead(200, headers);
+      fs.createReadStream(filePath).pipe(res);
+      return;
+    }
+
+    // 10-4. 배경 보관함 삭제: DELETE /api/gongmun/backgrounds/<id> (관리자 전용 + CSRF, WD-106)
+    if ((gm = /^\/api\/gongmun\/backgrounds\/([^/]+)$/.exec(p)) && req.method === 'DELETE') {
+      if (!authed(req)) {
+        return json(res, isOfficeAuthed(req) ? 403 : 401, { error: isOfficeAuthed(req) ? 'forbidden' : 'unauthorized' });
+      }
+      if (!checkCsrf(req)) return json(res, 403, { error: 'CSRF 검증 실패' });
+      const targetId = gm[1];
+      if (!isValidGongmunId(targetId)) {
+        return json(res, 400, { error: '유효하지 않은 배경 ID입니다.' });
+      }
+      if (!Array.isArray(gongmunStore.bgLibrary)) gongmunStore.bgLibrary = [];
+      if (!Array.isArray(gongmunStore.bgLibDeletedTplIds)) gongmunStore.bgLibDeletedTplIds = [];
+      const item = gongmunStore.bgLibrary.find((b) => b.id === targetId);
+      if (item && item.sourceTemplateId && !gongmunStore.bgLibDeletedTplIds.includes(item.sourceTemplateId)) {
+        gongmunStore.bgLibDeletedTplIds.push(item.sourceTemplateId);
+      }
+      if (item && item.file) {
+        const filePath = safeJoinGongmun(GONGMUN_BGLIB_DIR, path.basename(String(item.file)));
+        if (filePath && fs.existsSync(filePath)) {
+          try { fs.unlinkSync(filePath); } catch { }
+        }
+      }
+      gongmunStore.bgLibrary = gongmunStore.bgLibrary.filter((b) => b.id !== targetId);
       saveGongmunIndexSync();
       return json(res, 200, { ok: true });
     }
@@ -5150,6 +5572,7 @@ async function handle(req, res) {
       if (!workText) {
         return json(res, 400, { error: '공종/작업명을 입력하세요.' });
       }
+      const workDetail = typeof body.workDetail === 'string' ? body.workDetail.trim().slice(0, 400) : '';
 
       const ctx = (body.context && typeof body.context === 'object') ? body.context : {};
       const ctxLines = [];
@@ -5165,6 +5588,10 @@ async function handle(req, res) {
         ? ctx.material.filter((m) => m && m.kind).slice(0, 50).map((m) => str(m.kind, 50)).join(', ')
         : '';
       if (materialTxt) ctxLines.push(`- 투입 자재: ${materialTxt}`);
+      // WD-122: 현장 정보 중 위험성평가와 직접 관련된 개요·공정률만 참고 (공사금액 등 나머지는 제외)
+      const siteInfo = (data.settings && data.settings.siteInfo) || {};
+      if (siteInfo.overview) ctxLines.push(`- 현장 개요: ${str(siteInfo.overview, 1000)}`);
+      if (siteInfo.progressRate) ctxLines.push(`- 공정률: ${str(siteInfo.progressRate, 50)}`);
       const ctxPrompt = ctxLines.length ? `\n\n[오늘 현장 정보]\n${ctxLines.join('\n')}` : '';
 
       // WD-111: 상위항목(재해형태) 고정 선택 및 기존/사용자 입력 내용 기반 재생성 힌트
@@ -5174,6 +5601,9 @@ async function handle(req, res) {
       const hintLines = [];
       if (fixedType) hintLines.push(`- "type"(재해형태)은 반드시 "${fixedType}"로 고정하여 출력하세요. 다른 값으로 바꾸지 마세요.`);
       if (hintText) hintLines.push(`- 아래 "참고 내용"을 핵심으로 삼아 더 구체적이고 자연스러운 문장으로 다듬어 작성하세요 (그대로 복사하지 말고 개선/보완하세요):\n  참고 내용: ${hintText}`);
+      // WD-122: 모달 상단의 "금일 추가 참고 요청사항" — 특정 항목이 아닌 오늘 전체 생성에 적용되는 지시
+      const userRequest = typeof body.userRequest === 'string' ? body.userRequest.trim().slice(0, 300) : '';
+      if (userRequest) hintLines.push(`- 아래는 오늘(금일) 담당자가 추가로 요청한 참고 사항입니다. 해당되는 경우 risk/measure 작성에 반영하세요:\n  금일 요청사항: ${userRequest}`);
       const hintPrompt = hintLines.length ? `\n\n[사용자 보완 지시]\n${hintLines.join('\n')}` : '';
 
       const clientKey = getAiRateKey(req);
@@ -5205,7 +5635,7 @@ async function handle(req, res) {
       try {
         result = await callAiChatCompletions(cfg, [
           { role: 'system', content: systemPrompt },
-          { role: 'user', content: `공종/작업명: ${workText}` },
+          { role: 'user', content: workDetail ? `공종/작업명: ${workText}\n세부 작업 내용: ${workDetail}` : `공종/작업명: ${workText}` },
         ], { jsonMode: true, temperature: 0.5 });
       } catch {
         return json(res, 502, { error: 'ai_unreachable', message: 'AI 서비스에 연결할 수 없습니다.' });
@@ -5318,6 +5748,20 @@ async function handle(req, res) {
       }
       const equipCols = layoutToSave.cols;
 
+      // WD-122: 현장 정보 (AI 위험성평가 등에 참고용) — 공란 저장 허용, 미전송 필드는 기존값 유지
+      const curSiteInfo = (data.settings && data.settings.siteInfo) || {};
+      let siteInfo = curSiteInfo;
+      if (body.siteInfo !== undefined && typeof body.siteInfo === 'object' && body.siteInfo !== null) {
+        siteInfo = {
+          constructionType: str(body.siteInfo.constructionType, 100),
+          contractAmount: str(body.siteInfo.contractAmount, 50),
+          schedule: str(body.siteInfo.schedule, 300),
+          scope: str(body.siteInfo.scope, 500),
+          progressRate: str(body.siteInfo.progressRate, 50),
+          overview: str(body.siteInfo.overview, 1000),
+        };
+      }
+
       data.settings = {
         ...(data.settings || {}),
         siteName,
@@ -5326,6 +5770,7 @@ async function handle(req, res) {
         rainLimit,
         equipCols,
         layout: layoutToSave,
+        siteInfo,
       };
       saveData();
       broadcast();
@@ -5383,6 +5828,94 @@ async function handle(req, res) {
       current[role] = null;
       saveRiskStamps(current);
       return json(res, 200, { ok: true });
+    }
+
+    // WD-126: TBM 사진대지 (일자별 사진 최대 6장, 관리자 전용) — dayrep doc2.js 2x3 그리드 모델 참고,
+    // 단 이미지는 FILES_DIR 방식처럼 디스크에 원본 파일로 저장(day.tbmPhotos엔 슬롯별 확장자만 기록)해 data.json 비대화를 피함
+    let rpm;
+    if ((rpm = /^\/api\/risk-photos\/(\d{4}-\d{2}-\d{2})$/.exec(p)) && req.method === 'GET') {
+      if (!authed(req)) return json(res, 401, { error: 'unauthorized' });
+      const dk = rpm[1];
+      const photos = [];
+      for (let slot = 1; slot <= 6; slot++) {
+        const found = findRiskPhotoFile(dk, slot);
+        if (!found) { photos.push(''); continue; }
+        try {
+          const buf = fs.readFileSync(found.path);
+          const mime = found.ext === 'png' ? 'image/png' : 'image/jpeg';
+          photos.push(`data:${mime};base64,${buf.toString('base64')}`);
+        } catch {
+          photos.push('');
+        }
+      }
+      return json(res, 200, { photos });
+    }
+
+    if ((rpm = /^\/api\/risk-photos\/(\d{4}-\d{2}-\d{2})\/([1-6])$/.exec(p)) && req.method === 'PUT') {
+      if (!authed(req)) {
+        return json(res, isOfficeAuthed(req) ? 403 : 401, { error: isOfficeAuthed(req) ? 'forbidden' : 'unauthorized' });
+      }
+      if (!checkCsrf(req)) return json(res, 403, { error: 'CSRF 검증 실패' });
+      const dk = rpm[1];
+      const slot = Number(rpm[2]);
+      let body;
+      try {
+        body = await readBody(req, 5 * 1024 * 1024);
+      } catch {
+        return json(res, 400, { error: '요청 본문이 너무 크거나 잘못된 JSON입니다.' });
+      }
+      const image = typeof body.image === 'string' ? body.image.trim() : '';
+      if (!image) return json(res, 400, { error: '이미지 데이터가 필요합니다.' });
+      const parsed = parseDataUrl(image);
+      if (!parsed) return json(res, 400, { error: '올바른 이미지 데이터 URL이 아닙니다.' });
+      const magic = detectImageMagic(parsed.buffer);
+      if (magic !== 'png' && magic !== 'jpg') {
+        return json(res, 400, { error: 'PNG 또는 JPEG 이미지만 업로드할 수 있습니다.' });
+      }
+      if (parsed.buffer.length > RISK_PHOTO_MAX_BYTES) {
+        return json(res, 400, { error: `이미지 크기는 ${Math.floor(RISK_PHOTO_MAX_BYTES / 1024 / 1024)}MB 이하여야 합니다.` });
+      }
+      const dayDir = riskPhotoDayDir(dk);
+      fs.mkdirSync(dayDir, { recursive: true });
+      for (const ext of ['jpg', 'png']) {
+        if (ext !== magic) {
+          try { fs.unlinkSync(path.join(dayDir, `${slot}.${ext}`)); } catch { }
+        }
+      }
+      const targetPath = path.join(dayDir, `${slot}.${magic}`);
+      const tmpPath = `${targetPath}.tmp-${crypto.randomBytes(4).toString('hex')}`;
+      fs.writeFileSync(tmpPath, parsed.buffer);
+      fs.renameSync(tmpPath, targetPath);
+
+      const day = data.days[dk] ? cleanDay(data.days[dk]) : cleanDay();
+      day.tbmPhotos[slot - 1] = magic;
+      data.days[dk] = day;
+      saveData();
+      broadcast();
+      return json(res, 200, { ok: true, rev: calcDayRev(day) });
+    }
+
+    if ((rpm = /^\/api\/risk-photos\/(\d{4}-\d{2}-\d{2})\/([1-6])$/.exec(p)) && req.method === 'DELETE') {
+      if (!authed(req)) {
+        return json(res, isOfficeAuthed(req) ? 403 : 401, { error: isOfficeAuthed(req) ? 'forbidden' : 'unauthorized' });
+      }
+      if (!checkCsrf(req)) return json(res, 403, { error: 'CSRF 검증 실패' });
+      const dk = rpm[1];
+      const slot = Number(rpm[2]);
+      const dayDir = riskPhotoDayDir(dk);
+      for (const ext of ['jpg', 'png']) {
+        try { fs.unlinkSync(path.join(dayDir, `${slot}.${ext}`)); } catch { }
+      }
+      let rev = null;
+      if (data.days[dk]) {
+        const day = cleanDay(data.days[dk]);
+        day.tbmPhotos[slot - 1] = '';
+        data.days[dk] = day;
+        saveData();
+        broadcast();
+        rev = calcDayRev(day);
+      }
+      return json(res, 200, { ok: true, rev });
     }
 
     if (p === '/api/geocode' && req.method === 'GET') {
@@ -5456,6 +5989,7 @@ async function handle(req, res) {
       // WD-79: 내일 날짜(targetDate > today)를 비운 경우(isEmpty) data.days 에서 삭제하여 자정 이월 복사가 정상 동작하도록 처리
       if (targetDate > today && isEmpty(day)) {
         delete data.days[targetDate];
+        try { fs.rmSync(path.join(RISK_PHOTO_DIR, targetDate), { recursive: true, force: true }); } catch { }
         if (db) {
           try {
             db.prepare('DELETE FROM days WHERE date = ?').run(targetDate);

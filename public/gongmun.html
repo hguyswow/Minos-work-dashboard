@@ -16,6 +16,8 @@
     })();
   </script>
   <script src="/vendor/pdfjs/pdf.min.js"></script>
+  <script src="/vendor/jspdf/jspdf.umd.min.js"></script>
+  <script src="/vendor/html2canvas/html2canvas.min.js"></script>
   <style>
     :root,
     :root[data-theme="light"] {
@@ -296,6 +298,7 @@
       border-radius: 0.375rem;
       border: 1px solid var(--line);
       background: var(--card);
+      color: var(--ink);
       cursor: pointer;
       transition: border-color 0.15s, box-shadow 0.15s;
     }
@@ -330,6 +333,7 @@
 
     .item-card-actions {
       display: flex;
+      flex-wrap: wrap;
       gap: 0.3rem;
       margin-top: 0.4rem;
       justify-content: flex-end;
@@ -388,6 +392,7 @@
       transform-origin: top center;
       user-select: none;
       flex-shrink: 0;
+      overflow: hidden;
     }
 
     .a4-portrait {
@@ -1154,6 +1159,126 @@
       background: var(--card-sub);
     }
 
+    /* 공문리스트 인라인 편집 (WD-105) */
+    .doc-inline-editable {
+      cursor: text;
+      border-radius: 0.2rem;
+      transition: background-color 0.15s;
+    }
+
+    .doc-inline-editable:hover {
+      background-color: var(--card-sub);
+      text-decoration: underline dotted var(--sub);
+      text-underline-offset: 2px;
+    }
+
+    .doc-inline-edit-input {
+      width: 100%;
+      box-sizing: border-box;
+      font-size: inherit;
+      font-weight: inherit;
+      color: var(--ink);
+      background: var(--card);
+      border: 1px solid var(--primary);
+      border-radius: 0.25rem;
+      padding: 0.1rem 0.35rem;
+      outline: none;
+    }
+
+    /* + 새 작성 버튼 강조 효과 (WD-107) */
+    .btn-new-doc-highlight {
+      background: linear-gradient(135deg, #2563eb 0%, #0ea5e9 100%);
+      color: #ffffff;
+      border: 1px solid #60a5fa;
+      font-weight: 700;
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.32);
+      transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+    }
+
+    .btn-new-doc-highlight:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.45);
+      filter: brightness(1.06);
+    }
+
+    .btn-new-doc-highlight:active {
+      transform: translateY(0);
+    }
+
+    /* 이지모드/전체모드 토글 버튼 색상 (WD-142) */
+    .btn-easy-mode {
+      color: #ffffff;
+      border: 1px solid transparent;
+      font-weight: 700;
+      transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+    }
+
+    .btn-easy-mode:hover {
+      transform: translateY(-1px);
+      filter: brightness(1.06);
+    }
+
+    .btn-easy-mode:active {
+      transform: translateY(0);
+    }
+
+    .btn-easy-mode.is-easy {
+      background: linear-gradient(135deg, #059669 0%, #10b981 100%);
+      border-color: #34d399;
+      box-shadow: 0 2px 8px rgba(16, 185, 129, 0.35);
+    }
+
+    .btn-easy-mode.is-full {
+      background: linear-gradient(135deg, #d97706 0%, #f59e0b 100%);
+      border-color: #fbbf24;
+      box-shadow: 0 2px 8px rgba(245, 158, 11, 0.35);
+    }
+
+    /* 마우스 오버 즉시 안내 툴팁 (WD-109) */
+    .gongmun-hover-tip {
+      position: fixed;
+      z-index: 9999;
+      pointer-events: none;
+      max-width: 280px;
+      padding: 0.38rem 0.6rem;
+      border-radius: 0.35rem;
+      background: rgba(15, 23, 42, 0.94);
+      color: #f8fafc;
+      font-size: 0.76rem;
+      line-height: 1.35;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      display: none;
+      word-break: keep-all;
+    }
+
+    @media print {
+      .gongmun-hover-tip {
+        display: none !important;
+      }
+    }
+
+    /* 작성 모드 레이아웃 잠금 (WD-127) */
+    body.doc-layout-locked .layout-only-control,
+    body.doc-layout-locked .box-handle {
+      display: none !important;
+    }
+
+    /* 이지모드(간편 화면) (WD-141) — 화면 전용, template_edit 모드에서는 미적용 */
+    @media screen {
+      body.easy-mode:not(.tpl-edit) #btn-manage-stamps,
+      body.easy-mode:not(.tpl-edit) #btn-gongmun-transfer,
+      body.easy-mode:not(.tpl-edit) #btn-admin-login,
+      body.easy-mode:not(.tpl-edit) #btn-new-doc,
+      body.easy-mode:not(.tpl-edit) #tab-templates,
+      body.easy-mode:not(.tpl-edit) #panel-templates-content,
+      body.easy-mode:not(.tpl-edit) .layout-only-control,
+      body.easy-mode:not(.tpl-edit) #btn-toggle-layout-lock,
+      body.easy-mode:not(.tpl-edit) .box-handle {
+        display: none !important;
+      }
+    }
+
     /* 반응형 모바일 (390px 등) */
     @media (max-width: 900px) {
       .gongmun-layout {
@@ -1305,6 +1430,38 @@
       }
     }
 
+    /* PDF 저장(html2canvas 캡처) 중 화면 전용 UI를 인쇄와 동일하게 숨김 (WD-136) */
+    body.pdf-export-mode .box-handle,
+    body.pdf-export-mode .box-overflow-badge,
+    body.pdf-export-mode .box-auto-badge,
+    body.pdf-export-mode .box-size-label,
+    body.pdf-export-mode .box-print-hide-badge {
+      display: none !important;
+    }
+    body.pdf-export-mode .gongmun-box.box-print-hide .box-content-stamp,
+    body.pdf-export-mode .gongmun-box.box-print-hide .box-content-stamp img {
+      visibility: hidden !important;
+    }
+    body.pdf-export-mode .gongmun-placeholder,
+    body.pdf-export-mode .box-content-stamp-placeholder,
+    body.pdf-export-mode .docno-pending,
+    body.pdf-export-mode .box-content-stamp img:not([src]),
+    body.pdf-export-mode .box-content-stamp img[src=""],
+    body.pdf-export-mode .box-content-stamp img.stamp-load-failed {
+      display: none !important;
+      visibility: hidden !important;
+    }
+    body.pdf-export-mode .gongmun-box,
+    body.pdf-export-mode .box-auto-today,
+    body.pdf-export-mode .box-auto-docno,
+    body.pdf-export-mode .box-auto-sitename {
+      border: none !important;
+      outline: none !important;
+    }
+    body.pdf-export-mode .a4-page {
+      box-shadow: none !important;
+    }
+
     /* [WD-107] 첨부 포함 인쇄: 화면에서는 항상 숨김, 인쇄 시에만 표시 */
     .print-attachments {
       display: none;
@@ -1358,19 +1515,19 @@
       <span id="mode-badge" class="site-badge" style="background: var(--card-sub); color: var(--sub);">작성 모드</span>
     </div>
     <div class="header-right">
-      <button id="btn-theme-toggle" class="btn faint" title="테마 전환">🌓</button>
+      <button id="btn-theme-toggle" class="btn faint" data-tip="밝은 테마와 어두운 테마를 전환합니다">🌓</button>
+      <button id="btn-easy-mode" class="btn btn-easy-mode is-easy" data-tip="이지모드(간편 작성 화면) ↔ 전체모드(양식·레이아웃 편집 도구 포함)를 전환합니다">🙂 이지모드 ON</button>
       <span id="auth-status-label" style="font-size: 0.8rem; color: var(--sub);"></span>
-      <button id="btn-admin-login" class="btn faint" style="display: none;" title="양식을 등록하려면 관리자 로그인이 필요합니다">관리자 로그인</button>
-      <button id="btn-auth-action" class="btn faint">로그인</button>
-      <button id="btn-manage-stamps" class="btn faint" style="display: none;">🔏 도장·서명 관리</button>
-      <button id="btn-new-template" class="btn faint" style="display: none;">+ 새 양식 등록</button>
-      <button id="btn-gongmun-transfer" class="btn faint" style="display: none;" title="다른 PC·서버로 공문 양식·도장·작성본 내보내기/가져오기">📦 공문 자료 옮기기</button>
-      <button id="btn-new-doc" class="btn faint">+ 새 작성</button>
-      <label id="lbl-print-attachments" class="chk-print-att" title="첨부 파일(PDF·이미지)을 공문 뒤에 이어서 함께 인쇄합니다. 그 외 형식은 인쇄 대신 안내 문구가 나옵니다.">
+      <button id="btn-admin-login" class="btn faint" style="display: none;" data-tip="양식 추가·수정·삭제를 위해 관리자 비밀번호로 로그인합니다">관리자 로그인</button>
+      <button id="btn-auth-action" class="btn faint" data-tip="사무실 또는 관리자 계정으로 로그인/로그아웃합니다">로그인</button>
+      <button id="btn-manage-stamps" class="btn faint" style="display: none;" data-tip="공문에 찍을 회사 직인·서명 이미지를 등록하고 관리합니다">🔏 도장·서명 관리</button>
+      <button id="btn-gongmun-transfer" class="btn faint" style="display: none;" data-tip="다른 PC·서버로 공문 양식·도장·작성본·이미지를 내보내거나 가져옵니다">📦 공문 자료 옮기기</button>
+      <button id="btn-new-doc" class="btn btn-new-doc-highlight" data-tip="저장된 양식이나 배경을 선택해 새 공문 작성을 시작합니다">✨ + 새 작성</button>
+      <label id="lbl-print-attachments" class="chk-print-att" data-tip="체크하면 공문 뒤에 첨부 파일(PDF·이미지)을 이어서 함께 인쇄합니다">
         <input type="checkbox" id="chk-print-attachments"> 첨부 포함
       </label>
-      <button id="btn-print" class="btn primary">🖨️ 인쇄 / PDF 출력</button>
-      <button id="btn-save" class="btn primary">💾 저장</button>
+      <button id="btn-print" class="btn primary" data-tip="현재 공문을 인쇄하거나 PDF 파일로 저장합니다">🖨️ 인쇄 / PDF 출력</button>
+      <button id="btn-pdf-save" class="btn faint" data-tip="현재 공문을 PDF 파일로 만들어 다운로드하고, 공문 첨부로도 영구 저장합니다">📄 PDF 저장</button>
     </div>
   </header>
 
@@ -1378,10 +1535,11 @@
     <!-- 좌측 목록 패널 -->
     <aside class="panel-left">
       <div class="panel-tabs">
-        <button id="tab-docs" class="panel-tab-btn active">공문리스트</button>
-        <button id="tab-templates" class="panel-tab-btn">양식 목록</button>
+        <button id="tab-docs" class="panel-tab-btn active" data-tip="작성·저장된 공문 목록을 보고 상태·제목·공문번호를 관리합니다">공문리스트</button>
+        <button id="tab-templates" class="panel-tab-btn" data-tip="미리 세팅된 공문 양식과 배경 보관함을 관리합니다">양식 목록</button>
       </div>
       <div id="panel-docs-content" class="panel-left-content">
+        <button id="btn-new-doc-from-tpl" class="btn primary" type="button" style="width: 100%;" data-tip="양식을 불러오거나 기존 공문을 복제해 새 공문 작성을 시작합니다">📄 새 공문</button>
         <div id="doc-filter-bar" class="doc-filter-bar" style="display: none;">
           <div class="doc-filter-checks">
             <label class="doc-filter-lbl">
@@ -1402,6 +1560,10 @@
         <div id="docs-list-container"></div>
       </div>
       <div id="panel-templates-content" class="panel-left-content" style="display: none;">
+        <div id="tpl-action-bar" style="display: flex; gap: 0.35rem; flex-wrap: wrap; margin-bottom: 0.5rem;">
+          <button id="btn-bg-library" class="btn faint" type="button" style="flex: 1; font-size: 0.78rem; padding: 0.3rem 0.5rem;" title="공문 배경 양식 보관함 (재사용·PC 저장)">🖼 배경 보관함</button>
+          <button id="btn-new-template-tab" class="btn primary" type="button" style="flex: 1; font-size: 0.78rem; padding: 0.3rem 0.5rem;" title="배경을 골라 새 양식을 만들고 저장합니다">+ 새 양식</button>
+        </div>
         <div id="templates-list-container"></div>
       </div>
     </aside>
@@ -1413,14 +1575,24 @@
     <section class="panel-center">
       <div class="canvas-toolbar">
         <div class="toolbar-group">
-          <button id="btn-add-text-box" class="btn faint">+ 글상자 추가</button>
-          <button id="btn-add-today-box" class="btn faint" title="날짜 상자 추가">+ 날짜</button>
-          <button id="btn-add-docno-box" class="btn faint" title="문서번호 상자 추가">+ 문서번호</button>
-          <button id="btn-add-sitename-box" class="btn faint" title="현장명 상자 추가">+ 현장명</button>
-          <button id="btn-add-stamp-box" class="btn faint">+ 도장·서명</button>
-          <button id="btn-add-image-box" class="btn faint">+ 이미지</button>
+          <button id="btn-add-text-box" class="btn faint layout-only-control" data-tip="글자·문단을 직접 입력할 수 있는 일반 글상자를 추가합니다">+ 글상자 추가</button>
+          <button id="btn-add-today-box" class="btn faint layout-only-control" data-tip="오늘 날짜가 자동으로 들어가는 날짜 상자를 추가합니다">+ 날짜</button>
+          <button id="btn-add-docno-box" class="btn faint layout-only-control" data-tip="양식 규칙에 따라 번호가 자동 부여되는 문서번호 상자를 추가합니다">+ 문서번호</button>
+          <button id="btn-add-sitename-box" class="btn faint layout-only-control" data-tip="현재 현장명이 자동으로 들어가는 상자를 추가합니다">+ 현장명</button>
+          <button id="btn-add-stamp-box" class="btn faint layout-only-control" data-tip="도장이나 서명을 찍을 수 있는 도장 상자를 추가합니다">+ 도장·서명</button>
+          <button id="btn-add-image-box" class="btn faint layout-only-control" data-tip="표·약도·그림 등 이미지 파일을 공문에 추가합니다 (Ctrl+V 붙여넣기 가능)">+ 이미지</button>
           <input type="file" id="file-add-image" accept="image/*" style="display: none;">
-          <button id="btn-doc-attachments" class="btn faint" title="현재 공문의 첨부 파일 관리">📎 첨부</button>
+          <button id="btn-doc-attachments" class="btn faint" data-tip="현재 공문에 PDF·한글·엑셀 등 첨부 파일을 등록합니다">📎 첨부</button>
+          <button id="btn-doc-load-bg" class="btn faint" data-tip="현재 공문의 배경 이미지를 보관함·PC 파일에서 불러와 바꿉니다">🖼 배경 불러오기</button>
+          <div id="tpl-edit-toolbar-actions" style="display: none; align-items: center; gap: 0.35rem; margin-left: 0.3rem; padding-left: 0.45rem; border-left: 1px solid var(--line);">
+            <button id="btn-save-template-toolbar" class="btn primary" type="button" data-tip="배치한 글상자·도장·문서번호 등을 양식 목록에 저장합니다">💾 양식 저장</button>
+            <button id="btn-delete-template-toolbar" class="btn danger" type="button" style="display: none;" data-tip="현재 편집 중인 양식을 삭제합니다 (기존 작성본은 유지)">🗑 양식 삭제</button>
+            <button id="btn-cancel-template-toolbar" class="btn faint" type="button" data-tip="양식 편집을 닫고 일반 공문 작성 모드로 돌아갑니다">✕ 편집 닫기</button>
+          </div>
+          <div id="doc-layout-toggle-wrap" style="display: none; align-items: center; gap: 0.35rem; margin-left: 0.3rem; padding-left: 0.45rem; border-left: 1px solid var(--line);">
+            <button id="btn-toggle-layout-lock" class="btn faint" type="button" data-tip="평소엔 잠겨 있어 글상자 위치를 못 바꿉니다. 이 작성본만 한시적으로 레이아웃을 조정하려면 누르세요.">🔓 레이아웃 조정</button>
+            <button id="btn-save-doc-toolbar" class="btn primary" type="button" data-tip="현재 작성 중인 공문을 서버에 저장합니다">💾 저장</button>
+          </div>
         </div>
         <div class="toolbar-group">
           <span id="doc-title-display" style="font-weight: 600; font-size: 0.85rem; color: var(--sub); max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"></span>
@@ -1451,6 +1623,34 @@
       <div id="prop-panel-content" class="panel-right-body">
         <div id="prop-empty-state" class="empty-state">
           글상자를 선택하면 속성을 수정할 수 있습니다.<br>(클릭하여 선택 또는 새 글상자 추가)
+        </div>
+        <div id="prop-bg-adjust-form" style="display: none; flex-direction: column; gap: 0.85rem;">
+          <div class="prop-group">
+            <div style="font-weight: 600; font-size: 0.85rem; color: var(--ink);">🖼 배경 이미지 조정</div>
+            <div style="font-size: 0.78rem; color: var(--sub);">인쇄 시 배경이 한쪽으로 치우쳐 보이면 아래에서 맞춰보세요.</div>
+          </div>
+          <div class="prop-group">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem;">
+              <label class="prop-label" for="inp-bg-scale" style="margin-bottom: 0;">확대/축소 (%)</label>
+              <input type="number" id="inp-bg-scale" class="prop-input" min="50" max="200" step="1" value="100" style="width: 64px; padding: 0.2rem 0.4rem;">
+            </div>
+            <input type="range" id="range-bg-scale" min="50" max="200" step="1" value="100" style="width: 100%; margin: 0.2rem 0;">
+          </div>
+          <div class="prop-group">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem;">
+              <label class="prop-label" for="inp-bg-offset-x" style="margin-bottom: 0;">가로 위치 (%)</label>
+              <input type="number" id="inp-bg-offset-x" class="prop-input" min="-30" max="30" step="1" value="0" style="width: 64px; padding: 0.2rem 0.4rem;">
+            </div>
+            <input type="range" id="range-bg-offset-x" min="-30" max="30" step="1" value="0" style="width: 100%; margin: 0.2rem 0;">
+          </div>
+          <div class="prop-group">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem;">
+              <label class="prop-label" for="inp-bg-offset-y" style="margin-bottom: 0;">세로 위치 (%)</label>
+              <input type="number" id="inp-bg-offset-y" class="prop-input" min="-30" max="30" step="1" value="0" style="width: 64px; padding: 0.2rem 0.4rem;">
+            </div>
+            <input type="range" id="range-bg-offset-y" min="-30" max="30" step="1" value="0" style="width: 100%; margin: 0.2rem 0;">
+          </div>
+          <button type="button" id="btn-bg-adjust-reset" class="btn faint">초기화 (100% · 0 · 0)</button>
         </div>
         <div id="prop-form" style="display: none; flex-direction: column; gap: 0.85rem;">
           <div class="prop-group">
@@ -1487,7 +1687,7 @@
             </div>
           </div>
 
-          <div class="prop-group">
+          <div class="prop-group layout-only-control">
             <label class="prop-label">옵션</label>
             <label style="display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; cursor: pointer;">
               <input type="checkbox" id="chk-mask">
@@ -1495,7 +1695,7 @@
             </label>
           </div>
 
-          <div class="prop-group">
+          <div class="prop-group layout-only-control">
             <label class="prop-label" for="sel-auto-fill">자동 채움</label>
             <select id="sel-auto-fill" class="prop-select">
               <option value="">(직접 입력)</option>
@@ -1542,23 +1742,25 @@
               <span class="prop-label" style="margin-bottom: 0;">이미지 그림</span>
               <button type="button" id="btn-replace-image" class="btn faint" style="font-size: 0.78rem; padding: 0.25rem 0.6rem;">🖼 그림 바꾸기</button>
             </div>
-            <label style="display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; cursor: pointer; margin-top: 0.4rem; user-select: none;">
-              <input type="checkbox" id="chk-stamp-keep-ratio" checked>
-              <span>비율 유지 (종횡비 고정)</span>
-            </label>
-            <div style="margin-top: 0.5rem;">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem;">
-                <label class="prop-label" for="inp-stamp-rotation" style="margin-bottom: 0;">회전 각도 (°)</label>
-                <div style="display: flex; gap: 0.25rem; align-items: center;">
-                  <input type="number" id="inp-stamp-rotation" class="prop-input" min="-180" max="180" step="1" value="0" style="width: 64px; padding: 0.2rem 0.4rem;">
-                  <span style="font-size: 0.78rem; color: var(--sub);">°</span>
+            <div class="layout-only-control">
+              <label style="display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; cursor: pointer; margin-top: 0.4rem; user-select: none;">
+                <input type="checkbox" id="chk-stamp-keep-ratio" checked>
+                <span>비율 유지 (종횡비 고정)</span>
+              </label>
+              <div style="margin-top: 0.5rem;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem;">
+                  <label class="prop-label" for="inp-stamp-rotation" style="margin-bottom: 0;">회전 각도 (°)</label>
+                  <div style="display: flex; gap: 0.25rem; align-items: center;">
+                    <input type="number" id="inp-stamp-rotation" class="prop-input" min="-180" max="180" step="1" value="0" style="width: 64px; padding: 0.2rem 0.4rem;">
+                    <span style="font-size: 0.78rem; color: var(--sub);">°</span>
+                  </div>
                 </div>
-              </div>
-              <input type="range" id="range-stamp-rotation" min="-180" max="180" step="1" value="0" style="width: 100%; margin: 0.2rem 0;">
-              <div class="prop-row" style="gap: 0.3rem; margin-top: 0.2rem;">
-                <button type="button" id="btn-rot-minus15" class="btn faint" style="flex: 1; font-size: 0.75rem; padding: 0.25rem;">↺ -15°</button>
-                <button type="button" id="btn-rot-reset" class="btn faint" style="flex: 1; font-size: 0.75rem; padding: 0.25rem;">0°</button>
-                <button type="button" id="btn-rot-plus15" class="btn faint" style="flex: 1; font-size: 0.75rem; padding: 0.25rem;">↻ +15°</button>
+                <input type="range" id="range-stamp-rotation" min="-180" max="180" step="1" value="0" style="width: 100%; margin: 0.2rem 0;">
+                <div class="prop-row" style="gap: 0.3rem; margin-top: 0.2rem;">
+                  <button type="button" id="btn-rot-minus15" class="btn faint" style="flex: 1; font-size: 0.75rem; padding: 0.25rem;">↺ -15°</button>
+                  <button type="button" id="btn-rot-reset" class="btn faint" style="flex: 1; font-size: 0.75rem; padding: 0.25rem;">0°</button>
+                  <button type="button" id="btn-rot-plus15" class="btn faint" style="flex: 1; font-size: 0.75rem; padding: 0.25rem;">↻ +15°</button>
+                </div>
               </div>
             </div>
             <label id="prop-stamp-print-hide-wrap" style="display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; cursor: pointer; margin-top: 0.5rem; user-select: none;">
@@ -1567,7 +1769,7 @@
             </label>
           </div>
 
-          <div class="prop-group">
+          <div class="prop-group layout-only-control">
             <label class="prop-label">크기 (실물 mm)</label>
             <div class="prop-row" style="align-items: center; gap: 0.35rem;">
               <span style="font-size: 0.78rem; color: var(--sub);">너비</span>
@@ -1578,7 +1780,7 @@
             </div>
           </div>
 
-          <div class="prop-group">
+          <div class="prop-group layout-only-control">
             <label class="prop-label">레이어 순서 (겹침)</label>
             <div class="prop-row" style="gap: 0.3rem;">
               <button type="button" id="btn-layer-top" class="btn faint" style="flex: 1; font-size: 0.75rem; padding: 0.25rem;" title="맨 위로 (Ctrl+Shift+])">⤒ 맨 위로</button>
@@ -1588,8 +1790,8 @@
             </div>
           </div>
 
-          <div style="margin-top: 0.5rem; display: flex; justify-content: space-between;">
-            <button id="btn-delete-box" class="btn danger" style="font-size: 0.8rem;">글상자 삭제</button>
+          <div class="layout-only-control" style="margin-top: 0.5rem; display: flex; justify-content: space-between;">
+            <button id="btn-delete-box" class="btn danger layout-only-control" style="font-size: 0.8rem;">글상자 삭제</button>
           </div>
         </div>
       </div>
@@ -1966,6 +2168,129 @@
     </div>
   </div>
 
+  <!-- 공문 배경 양식 보관함 모달 (WD-106) -->
+  <div id="modal-bg-library" class="modal-overlay" style="display: none;">
+    <div class="modal-card" style="max-width: 640px; width: 95%;">
+      <div class="modal-header">
+        <span style="font-weight: 600;">🖼 배경 양식 보관함</span>
+        <button id="btn-close-bglib-modal" class="btn faint" style="padding: 0.1rem 0.4rem;">✕</button>
+      </div>
+      <div class="modal-body" style="gap: 0.75rem;">
+        <div style="font-size: 0.8rem; color: var(--sub); line-height: 1.4;">
+          공문 배경(이미지·PDF)을 보관함에 저장해 언제든 새 양식에 재사용하거나, 내 PC의 원하는 폴더에 이미지 파일로 저장할 수 있습니다.
+        </div>
+        <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center; border: 1px solid var(--line); border-radius: 0.4rem; padding: 0.6rem; background: var(--card-sub);">
+          <input type="text" id="inp-bglib-name" class="prop-input" maxlength="60" placeholder="보관함 저장 이름 (선택, 비우면 파일명)" style="flex: 1; min-width: 160px;">
+          <input type="file" id="file-bglib-upload" accept="image/png,image/jpeg,application/pdf" style="display: none;">
+          <button type="button" id="btn-bglib-upload" class="btn primary">+ 새 배경 올리기</button>
+        </div>
+        <div id="bglib-list-container" style="display: flex; flex-direction: column; gap: 0.5rem; max-height: 50vh; overflow-y: auto;"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-cancel-bglib-modal" class="btn faint">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 배경 미리보기 확대 모달 (WD-135) -->
+  <div id="modal-bg-preview" class="modal-overlay" style="display: none;">
+    <div class="modal-card" style="max-width: 720px; width: 95%;">
+      <div class="modal-header">
+        <span id="bg-preview-title" style="font-weight: 600;">배경 미리보기</span>
+        <button id="btn-close-bg-preview-modal" class="btn faint" style="padding: 0.1rem 0.4rem;">✕</button>
+      </div>
+      <div class="modal-body" style="align-items: center; justify-content: center;">
+        <img id="bg-preview-img" alt="배경 미리보기" style="max-width: 100%; max-height: 75vh; object-fit: contain; border: 1px solid var(--line); border-radius: 0.3rem; background: #ffffff;">
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-cancel-bg-preview-modal" class="btn faint">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 새 공문 시작 2모드 모달 (WD-139/140) -->
+  <div id="modal-tpl-pick" class="modal-overlay" style="display: none;">
+    <div class="modal-card" style="max-width: 560px; width: 95%;">
+      <div class="modal-header">
+        <span style="font-weight: 600;">📄 새 공문 시작</span>
+        <button id="btn-close-tpl-pick-modal" class="btn faint" style="padding: 0.1rem 0.4rem;">✕</button>
+      </div>
+      <div class="modal-body" style="gap: 0.65rem;">
+        <div style="display: flex; gap: 0.4rem;">
+          <button type="button" id="btn-tpl-pick-mode-tpl" class="btn primary" style="flex: 1;">📄 양식 불러오기</button>
+          <button type="button" id="btn-tpl-pick-mode-copy" class="btn faint" style="flex: 1;">📋 기존 공문 복제</button>
+        </div>
+        <div id="tpl-pick-tpl-wrap">
+          <div id="tpl-pick-list" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0.45rem; max-height: 55vh; overflow-y: auto;"></div>
+        </div>
+        <div id="tpl-pick-copy-wrap" style="display: none; flex-direction: column; gap: 0.45rem;">
+          <input type="text" id="tpl-pick-copy-search" class="prop-input" placeholder="제목·문서번호로 검색">
+          <div id="tpl-pick-copy-list" style="display: flex; flex-direction: column; gap: 0.3rem; max-height: 50vh; overflow-y: auto;"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-cancel-tpl-pick-modal" class="btn faint">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 새 공문 작성 / 새 양식 배경 선택 모달 (WD-107/108) -->
+  <div id="modal-new-doc-bg" class="modal-overlay" style="display: none;">
+    <div class="modal-card" style="max-width: 660px; width: 95%;">
+      <div class="modal-header">
+        <span id="newdoc-bg-modal-title" style="font-weight: 600;">✨ 새 공문 작성 — 양식·배경 선택</span>
+        <button id="btn-close-newdoc-bg-modal" class="btn faint" style="padding: 0.1rem 0.4rem;">✕</button>
+      </div>
+      <div class="modal-body" style="gap: 0.75rem;">
+        <!-- 저장된 양식 목록에서 선택 (새 공문 작성 모드에서만 표시) -->
+        <div id="newdoc-tpl-section" style="display: flex; flex-direction: column; gap: 0.4rem;">
+          <div style="font-size: 0.8rem; font-weight: 600; color: var(--ink);">1. 저장된 양식으로 바로 작성 <span style="font-weight: 400; color: var(--sub);">(글상자·문서번호·날짜 세팅 적용)</span></div>
+          <div id="newdoc-tpl-list" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0.45rem; max-height: 22vh; overflow-y: auto;"></div>
+        </div>
+
+        <div id="newdoc-copy-section" style="display: flex; flex-direction: column; gap: 0.4rem;">
+          <div style="font-size: 0.8rem; font-weight: 600; color: var(--ink);">2. 기존 공문에서 복사해서 시작</div>
+          <input type="text" id="newdoc-copy-search" class="prop-input" placeholder="제목·문서번호로 검색">
+          <div id="newdoc-copy-list" style="display: flex; flex-direction: column; gap: 0.3rem; max-height: 22vh; overflow-y: auto;"></div>
+        </div>
+
+        <div style="font-size: 0.8rem; font-weight: 600; color: var(--ink);" id="newdoc-bg-section-label">3. 배경만 골라 새로 만들기</div>
+        <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+          <button type="button" id="btn-newdoc-blank-portrait" class="btn faint">📄 빈 백지 (A4 세로)</button>
+          <button type="button" id="btn-newdoc-blank-landscape" class="btn faint">📄 빈 백지 (A4 가로)</button>
+          <input type="file" id="file-new-doc-bg" accept="image/png,image/jpeg,application/pdf" style="display: none;">
+          <button type="button" id="btn-newdoc-pick-file" class="btn primary">📁 PC 파일(이미지·PDF)로 시작</button>
+        </div>
+        <div style="font-size: 0.78rem; color: var(--sub);">배경 보관함에서 선택</div>
+        <div id="new-doc-bg-list" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 0.55rem; max-height: 36vh; overflow-y: auto;"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-cancel-newdoc-bg-modal" class="btn faint">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 작성 중 공문 배경 불러오기 모달 (WD-144) -->
+  <div id="modal-doc-load-bg" class="modal-overlay" style="display: none;">
+    <div class="modal-card" style="max-width: 620px; width: 95%;">
+      <div class="modal-header">
+        <span style="font-weight: 600;">🖼 배경 불러오기</span>
+        <button id="btn-close-doc-load-bg-modal" class="btn faint" style="padding: 0.1rem 0.4rem;">✕</button>
+      </div>
+      <div class="modal-body" style="gap: 0.75rem;">
+        <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+          <input type="file" id="file-doc-load-bg" accept="image/png,image/jpeg,application/pdf" style="display: none;">
+          <button type="button" id="btn-doc-load-bg-file" class="btn primary">📁 PC 파일(이미지·PDF) 불러오기</button>
+        </div>
+        <div style="font-size: 0.78rem; color: var(--sub);">배경 보관함에서 선택</div>
+        <div id="doc-load-bg-list" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 0.55rem; max-height: 45vh; overflow-y: auto;"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-cancel-doc-load-bg-modal" class="btn faint">닫기</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     'use strict';
     // DOM 안전 생성 유틸리티 (textContent 기반)
@@ -2093,42 +2418,65 @@
       aiContextEnabled: true,
       currentTab: 'docs', // 'docs' | 'templates'
       mode: 'doc', // 'doc' (작성) | 'template_edit' (양식 편집)
+      easyMode: true, // WD-141: 이지모드(기본 ON)
+      docLayoutUnlocked: false, // WD-127: 작성 모드 한시적 레이아웃 조정(세션/문서별 임시)
       currentTemplate: null,
+      pendingDocTitleHint: null, // WD-133: 새 문서 저장 모달 제목 기본값 제안
       currentDoc: null,
       boxes: [],
       selectedBoxId: null,
       zoomScale: 1.0,
       fitWidth: true,
       pendingBgDataUrl: null,
+      pendingBgAdjust: null, // WD-137: 새 양식 저장 전(unsaved) 배경의 확대/이동 조정값 { scale, offsetXPct, offsetYPct }
+      pendingDocBgLibId: null,
+      pendingDocOrientation: 'portrait',
       pendingTemplateMeta: null,
     };
 
     function loadStatusFilter() {
-      try {
-        const raw = localStorage.getItem(siteKey('gongmun_status_filter'));
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && typeof parsed === 'object') {
-            S.statusFilter = {
-              draft: parsed.draft !== false,
-              pending: parsed.pending !== false,
-              sent: parsed.sent !== false,
-            };
-          }
-        }
-      } catch { }
+      S.statusFilter = { draft: true, pending: true, sent: true };
       const chkDraft = document.getElementById('chk-filter-draft');
       const chkPending = document.getElementById('chk-filter-pending');
       const chkSent = document.getElementById('chk-filter-sent');
-      if (chkDraft) chkDraft.checked = S.statusFilter.draft;
-      if (chkPending) chkPending.checked = S.statusFilter.pending;
-      if (chkSent) chkSent.checked = S.statusFilter.sent;
+      if (chkDraft) chkDraft.checked = true;
+      if (chkPending) chkPending.checked = true;
+      if (chkSent) chkSent.checked = true;
     }
 
-    function saveStatusFilter() {
+    // 이지모드(간편 화면) 로드·동기화·토글 (WD-141)
+    function loadEasyMode() {
+      let enabled = true;
       try {
-        localStorage.setItem(siteKey('gongmun_status_filter'), JSON.stringify(S.statusFilter));
+        const raw = localStorage.getItem(siteKey('gongmun_easy_mode'));
+        if (raw === '0') enabled = false;
+        else if (raw === '1') enabled = true;
       } catch { }
+      S.easyMode = enabled;
+      syncEasyModeUI();
+    }
+
+    function syncEasyModeUI() {
+      document.body.classList.toggle('easy-mode', S.easyMode);
+      const btn = document.getElementById('btn-easy-mode');
+      if (btn) {
+        btn.textContent = S.easyMode ? '🙂 이지모드 ON' : '🛠 전체모드';
+        btn.className = 'btn btn-easy-mode ' + (S.easyMode ? 'is-easy' : 'is-full');
+      }
+      if (S.easyMode && S.currentTab === 'templates') {
+        switchTab('docs');
+      }
+    }
+
+    function toggleEasyMode() {
+      S.easyMode = !S.easyMode;
+      try {
+        localStorage.setItem(siteKey('gongmun_easy_mode'), S.easyMode ? '1' : '0');
+      } catch { }
+      syncEasyModeUI();
+      renderCanvas();
+      renderProps();
+      syncDocLayoutLockUI();
     }
 
     // 관리자 토큰 로드 (sessionStorage/localStorage의 siteKey('tok'))
@@ -2351,6 +2699,7 @@
       // 키보드 조작 (tabindex=0, ←/→ 10px, Shift 40px)
       resizerLeft.addEventListener('keydown', (e) => {
         const step = e.shiftKey ? 40 : 10;
+
         if (e.key === 'ArrowLeft') {
           e.preventDefault();
           applyPanelWidths(panelWidthState.left - step, panelWidthState.right, true);
@@ -2362,6 +2711,7 @@
 
       resizerRight.addEventListener('keydown', (e) => {
         const step = e.shiftKey ? 40 : 10;
+
         if (e.key === 'ArrowLeft') {
           e.preventDefault();
           applyPanelWidths(panelWidthState.left, panelWidthState.right + step, true);
@@ -2386,6 +2736,10 @@
       // 1-1. 패널 리사이저 초기화 (WD-91b)
       initPanelResizers();
       loadStatusFilter();
+      loadEasyMode();
+
+      const easyModeBtn = document.getElementById('btn-easy-mode');
+      if (easyModeBtn) easyModeBtn.onclick = toggleEasyMode;
 
       // 2. 테마 전환 버튼
       const themeBtn = document.getElementById('btn-theme-toggle');
@@ -2477,17 +2831,20 @@
       const label = document.getElementById('auth-status-label');
       const actionBtn = document.getElementById('btn-auth-action');
       const adminLoginBtn = document.getElementById('btn-admin-login');
-      const newTplBtn = document.getElementById('btn-new-template');
+      const tplActionBar = document.getElementById('tpl-action-bar');
+      const bgLibBtn = document.getElementById('btn-bg-library');
       const transferBtn = document.getElementById('btn-gongmun-transfer');
       const manageStampsBtn = document.getElementById('btn-manage-stamps');
       const quickManageStampsBtn = document.getElementById('btn-quick-manage-stamps');
       const stampGroup = document.getElementById('prop-stamp-group');
 
+      if (tplActionBar) tplActionBar.style.display = 'flex';
+      if (bgLibBtn) bgLibBtn.style.display = 'inline-flex';
+
       if (S.user.isAdmin) {
         label.textContent = '관리자';
         actionBtn.textContent = '로그아웃';
         if (adminLoginBtn) adminLoginBtn.style.display = 'none';
-        newTplBtn.style.display = 'inline-flex';
         if (transferBtn) transferBtn.style.display = 'inline-flex';
         if (manageStampsBtn) manageStampsBtn.style.display = 'inline-flex';
         if (quickManageStampsBtn) quickManageStampsBtn.style.display = 'inline-flex';
@@ -2499,7 +2856,6 @@
           adminLoginBtn.style.display = 'inline-flex';
           adminLoginBtn.onclick = () => openLoginModal('admin');
         }
-        newTplBtn.style.display = 'none';
         if (transferBtn) transferBtn.style.display = 'none';
         if (manageStampsBtn) manageStampsBtn.style.display = 'none';
         if (quickManageStampsBtn) quickManageStampsBtn.style.display = 'none';
@@ -2508,12 +2864,13 @@
         label.textContent = '조회';
         actionBtn.textContent = '로그인';
         if (adminLoginBtn) adminLoginBtn.style.display = 'none';
-        newTplBtn.style.display = 'none';
+        if (transferBtn) transferBtn.style.display = 'none';
         if (transferBtn) transferBtn.style.display = 'none';
         if (manageStampsBtn) manageStampsBtn.style.display = 'none';
         if (quickManageStampsBtn) quickManageStampsBtn.style.display = 'none';
         stampGroup.style.display = 'none';
       }
+      syncDocLayoutLockUI();
     }
 
     // 도장 로드
@@ -2702,13 +3059,59 @@
           ? `발송 ${formatKstDate(d.sentAt)}`
           : formatKstDate(d.updatedAt);
 
+        const canInlineEdit = Boolean(S.user.isOffice || S.user.isAdmin);
+        let cardOpenTimer = null;
+        const scheduleOpenDoc = () => {
+          if (cardOpenTimer) clearTimeout(cardOpenTimer);
+          cardOpenTimer = setTimeout(() => {
+            cardOpenTimer = null;
+            openDoc(d.id);
+          }, 200);
+        };
+
+        const titleEl = el('div', {
+          class: 'item-card-title' + (canInlineEdit ? ' doc-inline-editable' : ''),
+          style: { flex: '1', minWidth: '0' },
+          title: canInlineEdit ? '더블클릭하여 공문 이름 변경' : ''
+        }, d.title || '(제목 없음)');
+
+        const docNoEl = el('span', {
+          class: canInlineEdit ? 'doc-inline-editable' : '',
+          style: { minWidth: '40px', maxWidth: '65%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+          title: canInlineEdit ? '더블클릭하여 공문번호 변경' : ''
+        }, subLeft);
+
+        if (canInlineEdit) {
+          titleEl.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (titleEl.querySelector('input')) return;
+            scheduleOpenDoc();
+          });
+          titleEl.addEventListener('dblclick', (e) => {
+            e.stopPropagation();
+            if (cardOpenTimer) { clearTimeout(cardOpenTimer); cardOpenTimer = null; }
+            startDocListInlineEdit(titleEl, d, 'title');
+          });
+
+          docNoEl.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (docNoEl.querySelector('input')) return;
+            scheduleOpenDoc();
+          });
+          docNoEl.addEventListener('dblclick', (e) => {
+            e.stopPropagation();
+            if (cardOpenTimer) { clearTimeout(cardOpenTimer); cardOpenTimer = null; }
+            startDocListInlineEdit(docNoEl, d, 'docNoValue');
+          });
+        }
+
         const card = el('div', { class: 'item-card' + (isActive ? ' active' : '') },
           el('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.35rem' } },
-            el('div', { class: 'item-card-title', style: { flex: '1', minWidth: '0' } }, d.title || '(제목 없음)'),
+            titleEl,
             statusWrap
           ),
           el('div', { class: 'item-card-sub' },
-            el('span', {}, subLeft),
+            docNoEl,
             el('span', {}, subRightText)
           ),
           el('div', { class: 'item-card-actions', style: { justifyContent: 'space-between', alignItems: 'center' } },
@@ -2731,9 +3134,120 @@
             )
           )
         );
-        card.onclick = () => openDoc(d.id);
+        card.onclick = (e) => {
+          if (e.target && e.target.closest('input, textarea, button, select')) return;
+          openDoc(d.id);
+        };
         container.appendChild(card);
       }
+    }
+
+    // 공문리스트 제목·공문번호 더블클릭 인라인 편집 (WD-105)
+    function startDocListInlineEdit(targetEl, doc, field) {
+      if (!targetEl || (!S.user.isOffice && !S.user.isAdmin)) return;
+      const st = DOC_STATUS_LABELS[doc.status] ? doc.status : 'draft';
+      if (st === 'sent' && !S.user.isAdmin) {
+        alert('발송완료 상태인 공문의 편집은 관리자 로그인 후 이용할 수 있습니다.');
+        openLoginModal('admin');
+        return;
+      }
+      if (targetEl.querySelector('input')) return;
+
+      const origVal = field === 'title' ? (doc.title || '') : (doc.docNoValue || '');
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.className = 'doc-inline-edit-input';
+      inp.maxLength = field === 'title' ? 100 : 60;
+      inp.value = origVal;
+      inp.placeholder = field === 'title' ? '공문 이름 입력' : '공문번호 입력 (비우면 삭제)';
+
+      inp.addEventListener('click', (e) => e.stopPropagation());
+      inp.addEventListener('dblclick', (e) => e.stopPropagation());
+
+      let committed = false;
+      const restoreText = () => {
+        if (field === 'title') {
+          targetEl.textContent = doc.title || '(제목 없음)';
+        } else {
+          targetEl.textContent = doc.docNoValue || '-';
+        }
+      };
+
+      const commit = async () => {
+        if (committed) return;
+        committed = true;
+        const nextVal = inp.value.trim();
+        if (field === 'title' && !nextVal) {
+          alert('공문 이름은 비워둘 수 없습니다.');
+          restoreText();
+          return;
+        }
+        if (nextVal === origVal) {
+          restoreText();
+          return;
+        }
+
+        inp.disabled = true;
+        const res = await apiFetch(`/api/gongmun/docs/${doc.id}/meta`, {
+          method: 'PATCH',
+          body: JSON.stringify({ [field]: nextVal }),
+        });
+        if (!res.ok || !res.data || !res.data.ok) {
+          alert('변경 실패: ' + ((res.data && res.data.error) || '알 수 없는 오류'));
+          restoreText();
+          return;
+        }
+
+        const targetDoc = S.docs.find((x) => x.id === doc.id);
+        if (targetDoc) {
+          targetDoc.title = res.data.title;
+          targetDoc.docNoValue = res.data.docNoValue || '';
+        }
+
+        if (S.currentDoc && S.currentDoc.id === doc.id) {
+          S.currentDoc.title = res.data.title;
+          S.currentDoc.docNoValue = res.data.docNoValue || '';
+          const titleDisp = document.getElementById('doc-title-display');
+          if (titleDisp) titleDisp.textContent = S.currentDoc.title;
+
+          if (field === 'docNoValue') {
+            for (const bx of S.boxes) {
+              if (bx && bx.auto === 'docNo') {
+                bx.docPrefix = '';
+                bx.docNoNumber = S.currentDoc.docNoValue;
+                bx.docNoValue = S.currentDoc.docNoValue;
+                bx.text = S.currentDoc.docNoValue;
+              }
+            }
+            renderCanvas();
+            renderProps();
+          }
+        }
+
+        targetEl.textContent = field === 'title'
+          ? (res.data.title || '(제목 없음)')
+          : (res.data.docNoValue || '-');
+      };
+
+      inp.addEventListener('keydown', (e) => {
+        if (e.isComposing) return;
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commit();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          committed = true;
+          restoreText();
+        }
+      });
+
+      inp.addEventListener('blur', () => {
+        if (!committed) commit();
+      });
+
+      targetEl.replaceChildren(inp);
+      inp.focus();
+      inp.select();
     }
 
     // 양식 목록 렌더링
@@ -2743,7 +3257,7 @@
 
       if (S.templates.length === 0) {
         const emptyMsg = S.user.isAdmin
-          ? "등록된 양식이 없습니다. 상단의 '+ 새 양식 등록' 버튼으로 등록하세요."
+          ? "등록된 양식이 없습니다. 상단의 '+ 새 양식' 버튼으로 등록하세요."
           : "등록된 양식이 없습니다. 양식 등록은 관리자 로그인 후 가능합니다.";
         container.appendChild(el('div', { class: 'empty-state' }, emptyMsg));
         return;
@@ -2762,6 +3276,16 @@
               class: 'btn faint',
               onclick: (e) => { e.stopPropagation(); openEditTemplateMeta(t); }
             }, '설정'),
+            el('button', {
+              class: 'btn faint',
+              title: '이 양식의 배경을 보관함에 복사 저장',
+              onclick: (e) => { e.stopPropagation(); saveTemplateBgToLibrary(t); }
+            }, '배경보관'),
+            el('button', {
+              class: 'btn faint',
+              title: '이 양식의 배경 이미지를 내 PC로 저장',
+              onclick: (e) => { e.stopPropagation(); downloadTemplateBg(t); }
+            }, 'PC저장'),
             el('button', {
               class: 'btn danger',
               onclick: (e) => { e.stopPropagation(); deleteTemplate(t.id); }
@@ -2782,16 +3306,104 @@
       }
     }
 
+    // 작성 모드 레이아웃 잠금 여부 및 UI 동기화 (WD-127)
+    function isLayoutLocked() {
+      return S.mode === 'doc' && (S.easyMode || !S.docLayoutUnlocked);
+    }
+
+    function syncDocLayoutLockUI() {
+      const wrap = document.getElementById('doc-layout-toggle-wrap');
+      const btn = document.getElementById('btn-toggle-layout-lock');
+      if (wrap) {
+        wrap.style.display = (S.mode === 'doc') ? 'inline-flex' : 'none';
+      }
+      if (btn) {
+        btn.style.display = S.user.isAdmin ? 'inline-flex' : 'none';
+        if (S.docLayoutUnlocked) {
+          btn.textContent = '🔒 레이아웃 잠금(지금 조정 중)';
+          btn.className = 'btn danger';
+        } else {
+          btn.textContent = '🔓 레이아웃 조정';
+          btn.className = 'btn faint';
+        }
+      }
+      document.body.classList.toggle('tpl-edit', S.mode === 'template_edit');
+      document.body.classList.toggle('doc-layout-locked', isLayoutLocked());
+    }
+
+    // 새 공문 시작 2모드 모달 열기/전환/닫기 (WD-139/140)
+    function switchTplPickMode(mode) {
+      const isCopy = (mode === 'copy');
+      const btnTpl = document.getElementById('btn-tpl-pick-mode-tpl');
+      const btnCopy = document.getElementById('btn-tpl-pick-mode-copy');
+      const tplWrap = document.getElementById('tpl-pick-tpl-wrap');
+      const copyWrap = document.getElementById('tpl-pick-copy-wrap');
+      if (btnTpl) btnTpl.className = isCopy ? 'btn faint' : 'btn primary';
+      if (btnCopy) btnCopy.className = isCopy ? 'btn primary' : 'btn faint';
+      if (tplWrap) tplWrap.style.display = isCopy ? 'none' : 'block';
+      if (copyWrap) copyWrap.style.display = isCopy ? 'flex' : 'none';
+      if (isCopy) {
+        const searchEl = document.getElementById('tpl-pick-copy-search');
+        if (searchEl) searchEl.value = '';
+        renderNewDocCopyList('', document.getElementById('tpl-pick-copy-list'), (d) => {
+          closeTplPickModal();
+          duplicateDoc(d.id);
+        });
+      }
+    }
+
+    function openTplPickModal() {
+      const modal = document.getElementById('modal-tpl-pick');
+      const listEl = document.getElementById('tpl-pick-list');
+      if (!modal || !listEl) return;
+      listEl.replaceChildren();
+      if (!S.templates || S.templates.length === 0) {
+        listEl.appendChild(el('div', { class: 'empty-state', style: { padding: '0.8rem', gridColumn: '1 / -1' } },
+          "등록된 양식이 없습니다. 양식 목록 탭의 '+ 새 양식'으로 등록하세요(관리자)."
+        ));
+      } else {
+        for (const t of S.templates) {
+          listEl.appendChild(el('button', {
+            type: 'button',
+            class: 'item-card',
+            style: { textAlign: 'left', cursor: 'pointer', padding: '0.5rem 0.65rem', display: 'flex', flexDirection: 'column', gap: '0.15rem' },
+            onclick: () => {
+              closeTplPickModal();
+              selectTemplate(t, true);
+            }
+          },
+            el('div', { style: { fontWeight: '600', fontSize: '0.84rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', width: '100%' } }, t.name),
+            el('div', { style: { fontSize: '0.74rem', color: 'var(--sub)' } }, `${t.orientation === 'landscape' ? '가로' : '세로'} · 글상자 ${(t.boxes || []).length}개`)
+          ));
+        }
+      }
+      const searchEl = document.getElementById('tpl-pick-copy-search');
+      if (searchEl) searchEl.value = '';
+      switchTplPickMode('tpl');
+      modal.style.display = 'flex';
+    }
+
+    function closeTplPickModal() {
+      const modal = document.getElementById('modal-tpl-pick');
+      if (modal) modal.style.display = 'none';
+    }
+
     // 양식 선택 (새 문서 작성 모드)
     function selectTemplate(t, resetDoc = true) {
       S.currentTemplate = t;
+      S.pendingBgDataUrl = null;
+      S.pendingBgAdjust = null;
+      S.pendingDocBgLibId = null;
+      S.pendingDocOrientation = (t && t.orientation) || 'portrait';
       S.mode = 'doc';
+      S.docLayoutUnlocked = (resetDoc && !S.easyMode); // WD-133/141: 이지모드 중에는 잠금 고정, 전체모드에서만 resetDoc=true 자동 잠금해제
       document.getElementById('mode-badge').textContent = '작성 모드';
       document.getElementById('mode-badge').style.background = 'var(--card-sub)';
       document.getElementById('mode-badge').style.color = 'var(--sub)';
 
       if (!S.currentDoc || resetDoc) {
         S.currentDoc = null;
+        S.pendingDocTitleHint = t.name || null; // WD-133: 저장 모달 제목 기본값 제안
         // 양식의 글상자 복사 (새 문서 작성 시 today 기본 채움)
         S.boxes = (t.boxes || []).map((b) => {
           const copy = { ...b };
@@ -2805,13 +3417,15 @@
       S.selectedBoxId = null;
       renderCanvas();
       renderProps();
+      if (resetDoc) switchTab('docs');
     }
 
     // 양식 편집 모드 (관리자)
     function editTemplate(t) {
       if (!S.user.isAdmin) return;
-      S.currentTemplate = t;
+      S.currentTemplate = { ...t, bg: t.bg ? { ...t.bg } : { file: '', w: 0, h: 0 } };
       S.mode = 'template_edit';
+      S.docLayoutUnlocked = false;
       S.currentDoc = null;
       document.getElementById('mode-badge').textContent = '양식 편집 모드';
       document.getElementById('mode-badge').style.background = 'var(--accent-soft)';
@@ -2830,15 +3444,18 @@
       if (res.ok && res.data && res.data.doc) {
         const doc = res.data.doc;
         S.currentDoc = doc;
+        S.pendingBgDataUrl = null;
+        S.pendingBgAdjust = null;
+        S.pendingDocBgLibId = null;
         S.mode = 'doc';
+        S.docLayoutUnlocked = false;
         document.getElementById('mode-badge').textContent = '작성 모드';
         document.getElementById('doc-title-display').textContent = doc.title;
 
         // 참조 양식 확인
-        const t = S.templates.find((tpl) => tpl.id === doc.templateId);
-        if (t) {
-          S.currentTemplate = t;
-        }
+        const t = doc.templateId ? S.templates.find((tpl) => tpl.id === doc.templateId) : null;
+        S.currentTemplate = t || null;
+        S.pendingDocOrientation = doc.orientation || (t && t.orientation) || 'portrait';
         S.boxes = (doc.boxes || []).map((b) => ({ ...b }));
         S.selectedBoxId = null;
         renderDocList();
@@ -2859,6 +3476,8 @@
           boxes: orig.boxes,
           author: orig.author,
           docNoValue: '',
+          copyBgFromDocId: orig.id,
+          ...(orig.orientation ? { orientation: orig.orientation } : {}),
         };
         const putRes = await apiFetch(`/api/gongmun/docs/${newId}`, {
           method: 'PUT',
@@ -2948,9 +3567,19 @@
       return null;
     }
 
+    function isCurrentPageLandscape() {
+      if (S.mode === 'doc') {
+        if (S.pendingDocOrientation) return S.pendingDocOrientation === 'landscape';
+        if (S.currentDoc && S.currentDoc.orientation) return S.currentDoc.orientation === 'landscape';
+      }
+      if (S.currentTemplate) return S.currentTemplate.orientation === 'landscape';
+      if (S.currentDoc && S.currentDoc.orientation) return S.currentDoc.orientation === 'landscape';
+      return S.pendingDocOrientation === 'landscape';
+    }
+
     // 용지 방향 인쇄 스타일 동적 갱신
     function updatePageOrientationStyle() {
-      const isLandscape = S.currentTemplate && S.currentTemplate.orientation === 'landscape';
+      const isLandscape = isCurrentPageLandscape();
       let styleEl = document.getElementById('gongmun-page-style');
       if (!styleEl) {
         styleEl = document.createElement('style');
@@ -3004,19 +3633,31 @@
       const bgImg = document.getElementById('page-bg');
       const boxLayer = document.getElementById('box-layer');
 
-      const isLandscape = S.currentTemplate && S.currentTemplate.orientation === 'landscape';
+      const isLandscape = isCurrentPageLandscape();
       pageEl.className = 'a4-page ' + (isLandscape ? 'a4-landscape' : 'a4-portrait');
 
       // 배경 이미지 설정
+      let bgAdjust = null;
       if (S.pendingBgDataUrl) {
         bgImg.src = S.pendingBgDataUrl;
+        bgImg.style.display = 'block';
+        if (S.mode === 'template_edit' && S.pendingBgAdjust) {
+          bgAdjust = S.pendingBgAdjust;
+        }
+      } else if (S.currentDoc && S.currentDoc.bg && S.currentDoc.bg.file) {
+        bgImg.src = withSitePrefix(`/api/gongmun/bg/${S.currentDoc.id}?t=${Date.now()}`);
         bgImg.style.display = 'block';
       } else if (S.currentTemplate && S.currentTemplate.bg && S.currentTemplate.bg.file) {
         bgImg.src = withSitePrefix(`/api/gongmun/bg/${S.currentTemplate.id}?t=${Date.now()}`);
         bgImg.style.display = 'block';
+        bgAdjust = S.currentTemplate.bg;
       } else {
         bgImg.style.display = 'none';
       }
+      const bgScalePct = (bgAdjust && Number.isFinite(bgAdjust.scale)) ? bgAdjust.scale : 100;
+      const bgOffXPct = (bgAdjust && Number.isFinite(bgAdjust.offsetXPct)) ? bgAdjust.offsetXPct : 0;
+      const bgOffYPct = (bgAdjust && Number.isFinite(bgAdjust.offsetYPct)) ? bgAdjust.offsetYPct : 0;
+      bgImg.style.transform = `scale(${bgScalePct / 100}) translate(${bgOffXPct}%, ${bgOffYPct}%)`;
 
       // 글상자 레이어 렌더링
       boxLayer.replaceChildren();
@@ -3025,11 +3666,27 @@
         boxLayer.appendChild(boxEl);
         checkBoxOverflow(boxEl);
       }
+      syncTemplateEditToolbar();
+      syncDocLayoutLockUI();
+    }
+
+    // 양식 편집 툴바(저장/삭제/닫기) 상태 동기화 (WD-109)
+    function syncTemplateEditToolbar() {
+      const isTplEdit = (S.mode === 'template_edit');
+      const wrap = document.getElementById('tpl-edit-toolbar-actions');
+      const delBtn = document.getElementById('btn-delete-template-toolbar');
+      const attBtn = document.getElementById('btn-doc-attachments');
+      const loadBgBtn = document.getElementById('btn-doc-load-bg');
+
+      if (wrap) wrap.style.display = isTplEdit ? 'inline-flex' : 'none';
+      if (delBtn) delBtn.style.display = (isTplEdit && S.currentTemplate && S.currentTemplate.id) ? 'inline-flex' : 'none';
+      if (attBtn) attBtn.style.display = isTplEdit ? 'none' : 'inline-flex';
+      if (loadBgBtn) loadBgBtn.style.display = isTplEdit ? 'none' : 'inline-flex';
     }
 
     // 용지 실물 크기(mm) 계산 (WD-95)
     function getPageMmSize() {
-      const isLandscape = S.currentTemplate && S.currentTemplate.orientation === 'landscape';
+      const isLandscape = isCurrentPageLandscape();
       return isLandscape ? { wMm: 297, hMm: 210 } : { wMm: 210, hMm: 297 };
     }
 
@@ -3038,6 +3695,106 @@
       const bw = (b.w * wMm).toFixed(1);
       const bh = (b.h * hMm).toFixed(1);
       return `${bw} × ${bh} mm`;
+    }
+
+    // 인쇄·PDF 출력 공통 이미지 로드 대기 헬퍼 (WD-96/136)
+    async function waitForCanvasAssetsForOutput() {
+      const waitTasks = [];
+      const bgImg = document.getElementById('page-bg');
+      if (bgImg && bgImg.style.display !== 'none' && (bgImg.getAttribute('src') || bgImg.src)) {
+        waitTasks.push(waitImageLoaded(bgImg, 5000).then(() => ({ isStamp: false, ok: true })));
+      }
+      const stampImgs = Array.from(document.querySelectorAll('#box-layer .gongmun-box:not(.box-print-hide) .box-content-stamp img'));
+      for (const img of stampImgs) {
+        const p = img._stampLoadPromise || img._imageLoadPromise || waitImageLoaded(img, 5000);
+        waitTasks.push(
+          p.then((ok) => {
+            const loaded = Boolean(ok) && img.complete && img.naturalWidth > 0;
+            if (!loaded) img.classList.add('stamp-load-failed');
+            return { isStamp: true, ok: loaded };
+          }).catch(() => {
+            img.classList.add('stamp-load-failed');
+            return { isStamp: true, ok: false };
+          })
+        );
+      }
+      const results = await Promise.all(waitTasks);
+      return results.some((r) => r.isStamp && !r.ok);
+    }
+
+    // 공문 PDF 생성 → 로컬 다운로드 → 공문 첨부 영구 저장 (WD-136)
+    async function generateAndSaveDocPdf() {
+      if (!S.currentDoc || !S.currentDoc.id) {
+        alert('PDF로 저장할 공문을 먼저 열어주세요.');
+        return;
+      }
+      if (!S.user.isOffice && !S.user.isAdmin) {
+        openLoginModal();
+        return;
+      }
+      const btn = document.getElementById('btn-pdf-save');
+      const origText = btn ? btn.textContent : '';
+      if (btn) { btn.disabled = true; btn.textContent = 'PDF 생성 중…'; }
+      try {
+        S.selectedBoxId = null;
+        renderCanvas();
+        renderProps();
+
+        const hasFailedStamp = await waitForCanvasAssetsForOutput();
+        if (hasFailedStamp) {
+          if (!confirm('도장 이미지를 불러오지 못했습니다. 그래도 PDF로 저장할까요?')) return;
+        }
+
+        const pageEl = document.querySelector('.a4-page');
+        if (!pageEl) { alert('공문 페이지를 찾을 수 없습니다.'); return; }
+        const isLandscape = pageEl.classList.contains('a4-landscape');
+
+        document.body.classList.add('pdf-export-mode');
+        let canvas;
+        try {
+          canvas = await window.html2canvas(pageEl, { scale: 2, useCORS: true, backgroundColor: '#ffffff' });
+        } finally {
+          document.body.classList.remove('pdf-export-mode');
+        }
+
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: isLandscape ? 'landscape' : 'portrait' });
+        const pageW = pdf.internal.pageSize.getWidth();
+        const pageH = pdf.internal.pageSize.getHeight();
+        pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, pageW, pageH);
+        const pdfBlob = pdf.output('blob');
+
+        const safeTitle = (S.currentDoc.title || '공문').replace(/[\\/:*?"<>|\r\n]/g, '_');
+        const filename = `${safeTitle}_${getTodayYMD()}.pdf`;
+
+        // 1) 로컬 다운로드 (업로드 성패와 무관하게 항상 먼저 보장)
+        const objUrl = URL.createObjectURL(pdfBlob);
+        const a = document.createElement('a');
+        a.href = objUrl;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(objUrl), 1000);
+
+        // 2) 공문 첨부로 영구 저장
+        try {
+          const file = new File([pdfBlob], filename, { type: 'application/pdf' });
+          await uploadSingleAttachment(S.currentDoc.id, file, 'etc');
+          await loadDocs();
+          if (S.currentDoc) {
+            const updated = S.docs.find((d) => d.id === S.currentDoc.id);
+            if (updated) S.currentDoc.attachments = updated.attachments;
+          }
+          renderAttachmentsList();
+        } catch (attErr) {
+          alert('PDF 다운로드는 완료됐지만, 공문 첨부 저장에는 실패했습니다: ' + attErr.message);
+        }
+      } catch (err) {
+        alert('PDF 생성 중 오류가 발생했습니다: ' + err.message);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = origText; }
+      }
     }
 
     // 이미지 로드·디코딩 완료 대기 (WD-96)
@@ -3434,6 +4191,11 @@
 
     function onBoxPointerDown(e, b) {
       if (activeInlineEditor) return;
+      if (isLayoutLocked()) {
+        e.stopPropagation();
+        selectBox(b.id);
+        return;
+      }
       e.stopPropagation();
 
       const target = e.target;
@@ -3616,19 +4378,79 @@
       renderProps();
     }
 
+    // 양식 배경 이미지 보정 UI 동기화 및 조정 (WD-134/137)
+    function getActiveBgAdjustTarget() {
+      if (S.currentTemplate && S.currentTemplate.bg) return S.currentTemplate.bg;
+      if (!S.currentTemplate && S.pendingBgAdjust) return S.pendingBgAdjust;
+      return null;
+    }
+
+    function syncBgAdjustUI() {
+      const bg = getActiveBgAdjustTarget();
+      if (!bg) return;
+      const scale = Number.isFinite(bg.scale) ? bg.scale : 100;
+      const offX = Number.isFinite(bg.offsetXPct) ? bg.offsetXPct : 0;
+      const offY = Number.isFinite(bg.offsetYPct) ? bg.offsetYPct : 0;
+      const inpScale = document.getElementById('inp-bg-scale');
+      const rangeScale = document.getElementById('range-bg-scale');
+      const inpOffX = document.getElementById('inp-bg-offset-x');
+      const rangeOffX = document.getElementById('range-bg-offset-x');
+      const inpOffY = document.getElementById('inp-bg-offset-y');
+      const rangeOffY = document.getElementById('range-bg-offset-y');
+      if (inpScale) inpScale.value = scale;
+      if (rangeScale) rangeScale.value = scale;
+      if (inpOffX) inpOffX.value = offX;
+      if (rangeOffX) rangeOffX.value = offX;
+      if (inpOffY) inpOffY.value = offY;
+      if (rangeOffY) rangeOffY.value = offY;
+    }
+
+    function setTplBgAdjust(field, rawValue) {
+      const bg = getActiveBgAdjustTarget();
+      if (!bg) return;
+      let v = parseFloat(rawValue);
+      if (field === 'scale') {
+        if (!Number.isFinite(v)) v = 100;
+        bg.scale = Math.max(50, Math.min(200, v));
+      } else {
+        if (!Number.isFinite(v)) v = 0;
+        bg[field] = Math.max(-30, Math.min(30, v));
+      }
+      syncBgAdjustUI();
+      renderCanvas();
+    }
+
+    function resetTplBgAdjust() {
+      const bg = getActiveBgAdjustTarget();
+      if (!bg) return;
+      bg.scale = 100;
+      bg.offsetXPct = 0;
+      bg.offsetYPct = 0;
+      syncBgAdjustUI();
+      renderCanvas();
+    }
+
     // 속성 패널 렌더링
     function renderProps() {
       const emptyState = document.getElementById('prop-empty-state');
       const propForm = document.getElementById('prop-form');
+      const bgAdjustForm = document.getElementById('prop-bg-adjust-form');
       const b = S.boxes.find((box) => box.id === S.selectedBoxId);
 
       if (!b) {
-        emptyState.style.display = 'block';
         propForm.style.display = 'none';
+        const showBgAdjust = S.mode === 'template_edit' && (
+          (S.currentTemplate && S.currentTemplate.bg && S.currentTemplate.bg.file) ||
+          (!S.currentTemplate && S.pendingBgDataUrl && S.pendingBgAdjust)
+        );
+        if (bgAdjustForm) bgAdjustForm.style.display = showBgAdjust ? 'flex' : 'none';
+        emptyState.style.display = showBgAdjust ? 'none' : 'block';
+        if (showBgAdjust) syncBgAdjustUI();
         return;
       }
 
       emptyState.style.display = 'none';
+      if (bgAdjustForm) bgAdjustForm.style.display = 'none';
       propForm.style.display = 'flex';
 
       const inpText = document.getElementById('inp-box-text');
@@ -3763,6 +4585,7 @@
 
     // 글상자 추가
     function addBox(kind = 'text') {
+      if (isLayoutLocked()) return;
       const id = 'box-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       const newBox = {
         id,
@@ -3799,6 +4622,7 @@
 
     // 전용 자동 상자 추가 (WD-91: 날짜 / 문서번호 / 현장명)
     function addDedicatedBox(autoType) {
+      if (isLayoutLocked()) return;
       const id = 'box-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       const newBox = {
         id,
@@ -3834,6 +4658,7 @@
 
     // 글상자 삭제
     function deleteSelectedBox() {
+      if (isLayoutLocked()) return;
       if (!S.selectedBoxId) return;
       S.boxes = S.boxes.filter((b) => b.id !== S.selectedBoxId);
       S.selectedBoxId = null;
@@ -3933,6 +4758,7 @@
 
     // 레이어 순서 변경 (배열 순서 재정렬, WD-95)
     function moveBoxLayer(direction) {
+      if (isLayoutLocked()) return;
       if (!S.selectedBoxId) return;
       const idx = S.boxes.findIndex((box) => box.id === S.selectedBoxId);
       if (idx === -1) return;
@@ -4201,6 +5027,22 @@
         if (b && (b.kind === 'stamp' || b.kind === 'image')) setStampRotation((b.rotation || 0) + 15);
       };
 
+      // 양식 배경 보정 컨트롤 (WD-134)
+      const inpBgScale = document.getElementById('inp-bg-scale');
+      const rangeBgScale = document.getElementById('range-bg-scale');
+      const inpBgOffX = document.getElementById('inp-bg-offset-x');
+      const rangeBgOffX = document.getElementById('range-bg-offset-x');
+      const inpBgOffY = document.getElementById('inp-bg-offset-y');
+      const rangeBgOffY = document.getElementById('range-bg-offset-y');
+      const btnBgReset = document.getElementById('btn-bg-adjust-reset');
+      if (inpBgScale) inpBgScale.addEventListener('input', (e) => setTplBgAdjust('scale', e.target.value));
+      if (rangeBgScale) rangeBgScale.addEventListener('input', (e) => setTplBgAdjust('scale', e.target.value));
+      if (inpBgOffX) inpBgOffX.addEventListener('input', (e) => setTplBgAdjust('offsetXPct', e.target.value));
+      if (rangeBgOffX) rangeBgOffX.addEventListener('input', (e) => setTplBgAdjust('offsetXPct', e.target.value));
+      if (inpBgOffY) inpBgOffY.addEventListener('input', (e) => setTplBgAdjust('offsetYPct', e.target.value));
+      if (rangeBgOffY) rangeBgOffY.addEventListener('input', (e) => setTplBgAdjust('offsetYPct', e.target.value));
+      if (btnBgReset) btnBgReset.onclick = resetTplBgAdjust;
+
       // 레이어 순서 버튼 (WD-95)
       const btnLayerTop = document.getElementById('btn-layer-top');
       const btnLayerUp = document.getElementById('btn-layer-up');
@@ -4277,6 +5119,10 @@
         const stepX = stepPx / pageW;
         const stepY = stepPx / pageH;
 
+        if (isLayoutLocked() && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+          return;
+        }
+
         if (e.key === 'ArrowLeft') {
           e.preventDefault();
           b.x = Math.max(0, b.x - stepX);
@@ -4305,13 +5151,132 @@
       });
 
       // 새 작성
+      // 새 공문 작성 (WD-107: 배경 선택 모달 먼저 열기)
       document.getElementById('btn-new-doc').onclick = () => {
-        if (S.templates.length > 0) {
-          selectTemplate(S.templates[0], true);
-        } else {
-          alert('먼저 등록된 양식이 있어야 합니다.');
+        if (!S.user.isOffice && !S.user.isAdmin) {
+          openLoginModal();
+          return;
         }
+        openNewDocBgModal();
       };
+
+      const btnNewDocFromTpl = document.getElementById('btn-new-doc-from-tpl');
+      const btnCloseTplPick = document.getElementById('btn-close-tpl-pick-modal');
+      const btnCancelTplPick = document.getElementById('btn-cancel-tpl-pick-modal');
+      if (btnNewDocFromTpl) {
+        btnNewDocFromTpl.onclick = () => {
+          if (!S.user.isOffice && !S.user.isAdmin) {
+            openLoginModal();
+            return;
+          }
+          openTplPickModal();
+        };
+      }
+      if (btnCloseTplPick) btnCloseTplPick.onclick = closeTplPickModal;
+      if (btnCancelTplPick) btnCancelTplPick.onclick = closeTplPickModal;
+      const btnTplPickModeTpl = document.getElementById('btn-tpl-pick-mode-tpl');
+      const btnTplPickModeCopy = document.getElementById('btn-tpl-pick-mode-copy');
+      const inpTplPickCopySearch = document.getElementById('tpl-pick-copy-search');
+      if (btnTplPickModeTpl) btnTplPickModeTpl.onclick = () => switchTplPickMode('tpl');
+      if (btnTplPickModeCopy) btnTplPickModeCopy.onclick = () => switchTplPickMode('copy');
+      if (inpTplPickCopySearch) {
+        inpTplPickCopySearch.addEventListener('input', () => {
+          renderNewDocCopyList(inpTplPickCopySearch.value, document.getElementById('tpl-pick-copy-list'), (d) => {
+            closeTplPickModal();
+            duplicateDoc(d.id);
+          });
+        });
+      }
+
+      const btnCloseNewDocBg = document.getElementById('btn-close-newdoc-bg-modal');
+      const btnCancelNewDocBg = document.getElementById('btn-cancel-newdoc-bg-modal');
+      const btnBlankPortrait = document.getElementById('btn-newdoc-blank-portrait');
+      const btnBlankLandscape = document.getElementById('btn-newdoc-blank-landscape');
+      const btnPickNewDocFile = document.getElementById('btn-newdoc-pick-file');
+      const fileNewDocBg = document.getElementById('file-new-doc-bg');
+      const copySearchInput = document.getElementById('newdoc-copy-search');
+      if (copySearchInput) {
+        copySearchInput.addEventListener('input', () => renderNewDocCopyList(copySearchInput.value));
+      }
+      if (btnCloseNewDocBg) btnCloseNewDocBg.onclick = closeNewDocBgModal;
+      if (btnCancelNewDocBg) btnCancelNewDocBg.onclick = closeNewDocBgModal;
+      if (btnBlankPortrait) btnBlankPortrait.onclick = () => startNewBlankDoc({ orientation: 'portrait' });
+      if (btnBlankLandscape) btnBlankLandscape.onclick = () => startNewBlankDoc({ orientation: 'landscape' });
+      if (btnPickNewDocFile && fileNewDocBg) {
+        btnPickNewDocFile.onclick = () => { fileNewDocBg.value = ''; fileNewDocBg.click(); };
+      }
+      async function readBgFileAsDataUrl(f) {
+        let dataUrl = '';
+        let orientation = 'portrait';
+        if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) {
+          const buf = await f.arrayBuffer();
+          const pdfDoc = await window.pdfjsLib.getDocument({ data: buf, isEvalSupported: false }).promise;
+          dataUrl = await renderPdfPageToDataUrl(pdfDoc, 1);
+          const page = await pdfDoc.getPage(1);
+          const vp = page.getViewport({ scale: 1 });
+          if (vp.width > vp.height) orientation = 'landscape';
+        } else {
+          dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.onerror = reject;
+            reader.readAsDataURL(f);
+          });
+          const im = await new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => resolve(img);
+            img.onerror = reject;
+            img.src = dataUrl;
+          });
+          if (im.naturalWidth > im.naturalHeight) orientation = 'landscape';
+        }
+        return { dataUrl, orientation };
+      }
+
+      if (fileNewDocBg) {
+        fileNewDocBg.addEventListener('change', async (e) => {
+          const f = e.target.files && e.target.files[0];
+          if (!f) return;
+          try {
+            const { dataUrl, orientation } = await readBgFileAsDataUrl(f);
+            startNewBlankDoc({ bgDataUrl: dataUrl, orientation, bgName: f.name.replace(/\.[^.]+$/, '') });
+          } catch (err) {
+            alert('배경 파일 불러오기 오류: ' + (err?.message || ''));
+          }
+        });
+      }
+
+      const btnDocLoadBg = document.getElementById('btn-doc-load-bg');
+      const btnCloseDocLoadBg = document.getElementById('btn-close-doc-load-bg-modal');
+      const btnCancelDocLoadBg = document.getElementById('btn-cancel-doc-load-bg-modal');
+      const btnDocLoadBgFile = document.getElementById('btn-doc-load-bg-file');
+      const fileDocLoadBg = document.getElementById('file-doc-load-bg');
+      if (btnDocLoadBg) {
+        btnDocLoadBg.onclick = () => {
+          if (!S.user.isOffice && !S.user.isAdmin) {
+            openLoginModal();
+            return;
+          }
+          openDocLoadBgModal();
+        };
+      }
+      if (btnCloseDocLoadBg) btnCloseDocLoadBg.onclick = closeDocLoadBgModal;
+      if (btnCancelDocLoadBg) btnCancelDocLoadBg.onclick = closeDocLoadBgModal;
+      if (btnDocLoadBgFile && fileDocLoadBg) {
+        btnDocLoadBgFile.onclick = () => { fileDocLoadBg.value = ''; fileDocLoadBg.click(); };
+      }
+      if (fileDocLoadBg) {
+        fileDocLoadBg.addEventListener('change', async (e) => {
+          const f = e.target.files && e.target.files[0];
+          if (!f) return;
+          try {
+            const { dataUrl, orientation } = await readBgFileAsDataUrl(f);
+            applyLoadedDocBg({ bgDataUrl: dataUrl, orientation });
+          } catch (err) {
+            alert('배경 파일 불러오기 오류: ' + (err?.message || ''));
+          }
+        });
+      }
 
       // 인쇄/출력 (WD-96: 도장 및 배경 이미지 로드·디코딩 완료 대기)
       let isPrintingNow = false;
@@ -4330,29 +5295,7 @@
           renderCanvas();
           renderProps();
 
-          const waitTasks = [];
-          const bgImg = document.getElementById('page-bg');
-          if (bgImg && bgImg.style.display !== 'none' && (bgImg.getAttribute('src') || bgImg.src)) {
-            waitTasks.push(waitImageLoaded(bgImg, 5000).then(() => ({ isStamp: false, ok: true })));
-          }
-
-          const stampImgs = Array.from(document.querySelectorAll('#box-layer .gongmun-box:not(.box-print-hide) .box-content-stamp img'));
-          for (const img of stampImgs) {
-            const p = img._stampLoadPromise || img._imageLoadPromise || waitImageLoaded(img, 5000);
-            waitTasks.push(
-              p.then((ok) => {
-                const loaded = Boolean(ok) && img.complete && img.naturalWidth > 0;
-                if (!loaded) img.classList.add('stamp-load-failed');
-                return { isStamp: true, ok: loaded };
-              }).catch(() => {
-                img.classList.add('stamp-load-failed');
-                return { isStamp: true, ok: false };
-              })
-            );
-          }
-
-          const results = await Promise.all(waitTasks);
-          const hasFailedStamp = results.some((r) => r.isStamp && !r.ok);
+          const hasFailedStamp = await waitForCanvasAssetsForOutput();
           if (hasFailedStamp) {
             if (!confirm('도장 이미지를 불러오지 못했습니다. 그래도 출력할까요?')) {
               return;
@@ -4378,26 +5321,58 @@
         }
       };
 
-      // 저장 버튼 클릭
-      document.getElementById('btn-save').onclick = () => {
-        if (S.mode === 'template_edit') {
-          // 양식 저장
-          saveCurrentTemplate();
-        } else {
-          // 작성본 저장
+      const btnPdfSave = document.getElementById('btn-pdf-save');
+      if (btnPdfSave) btnPdfSave.onclick = () => generateAndSaveDocPdf();
+
+      // 저장 버튼 클릭 (WD-133: 캔버스 툴바로 이동, doc 모드 전용 — template_edit은 btn-save-template-toolbar가 전담)
+      const btnSaveDocTb = document.getElementById('btn-save-doc-toolbar');
+      if (btnSaveDocTb) {
+        btnSaveDocTb.onclick = () => {
           if (!S.user.isOffice && !S.user.isAdmin) {
             openLoginModal();
             return;
           }
           openDocSaveModal();
+        };
+      }
+
+      const btnSaveTplTb = document.getElementById('btn-save-template-toolbar');
+      const btnDelTplTb = document.getElementById('btn-delete-template-toolbar');
+      const btnCancelTplTb = document.getElementById('btn-cancel-template-toolbar');
+      if (btnSaveTplTb) btnSaveTplTb.onclick = () => saveCurrentTemplate();
+      if (btnDelTplTb) btnDelTplTb.onclick = () => {
+        if (S.currentTemplate && S.currentTemplate.id) {
+          deleteTemplate(S.currentTemplate.id);
         }
       };
-
-      // 새 양식 등록 (관리자)
-      document.getElementById('btn-new-template').onclick = () => {
-        if (!S.user.isAdmin) return;
-        document.getElementById('file-bg-input').click();
+      if (btnCancelTplTb) btnCancelTplTb.onclick = () => {
+        if (S.templates.length > 0) selectTemplate(S.templates[0], true);
+        else startNewBlankDoc({ orientation: 'portrait' });
       };
+
+      const btnToggleLayoutLock = document.getElementById('btn-toggle-layout-lock');
+      if (btnToggleLayoutLock) {
+        btnToggleLayoutLock.onclick = () => {
+          if (!S.user.isAdmin || S.mode !== 'doc') return;
+          S.docLayoutUnlocked = !S.docLayoutUnlocked;
+          syncDocLayoutLockUI();
+          renderProps();
+        };
+      }
+
+      initHoverTooltips();
+
+      // 새 양식 등록 (관리자 - 배경 선택 모달 -> 상자 편집 -> 저장)
+      const triggerNewTpl = () => {
+        if (!S.user.isAdmin) {
+          alert('새 양식 추가·편집은 관리자 로그인 후 이용할 수 있습니다.');
+          openLoginModal('admin');
+          return;
+        }
+        openNewDocBgModal('template');
+      };
+      const newTplTabBtn = document.getElementById('btn-new-template-tab');
+      if (newTplTabBtn) newTplTabBtn.onclick = triggerNewTpl;
 
       // 배경 파일 선택 핸들러
       document.getElementById('file-bg-input').addEventListener('change', onBgFileSelected);
@@ -4532,7 +5507,6 @@
         if (chk) {
           chk.addEventListener('change', (e) => {
             S.statusFilter[key] = e.target.checked;
-            saveStatusFilter();
             renderDocList();
           });
         }
@@ -4641,6 +5615,29 @@
       if (btnTransfer) btnTransfer.onclick = openTransferModal;
       if (btnCloseTransfer) btnCloseTransfer.onclick = closeTransferModal;
       if (btnCancelTransfer) btnCancelTransfer.onclick = closeTransferModal;
+
+      // 배경 양식 보관함 이벤트 (WD-106)
+      const btnBgLib = document.getElementById('btn-bg-library');
+      const btnCloseBgLib = document.getElementById('btn-close-bglib-modal');
+      const btnCancelBgLib = document.getElementById('btn-cancel-bglib-modal');
+      const btnBgLibUp = document.getElementById('btn-bglib-upload');
+      const fileBgLibUp = document.getElementById('file-bglib-upload');
+      if (btnBgLib) btnBgLib.onclick = openBgLibraryModal;
+      if (btnCloseBgLib) btnCloseBgLib.onclick = closeBgLibraryModal;
+      if (btnCancelBgLib) btnCancelBgLib.onclick = closeBgLibraryModal;
+      const btnCloseBgPreview = document.getElementById('btn-close-bg-preview-modal');
+      const btnCancelBgPreview = document.getElementById('btn-cancel-bg-preview-modal');
+      if (btnCloseBgPreview) btnCloseBgPreview.onclick = closeBgPreviewModal;
+      if (btnCancelBgPreview) btnCancelBgPreview.onclick = closeBgPreviewModal;
+      if (btnBgLibUp && fileBgLibUp) {
+        btnBgLibUp.onclick = () => { fileBgLibUp.value = ''; fileBgLibUp.click(); };
+      }
+      if (fileBgLibUp) {
+        fileBgLibUp.addEventListener('change', async (e) => {
+          const f = e.target.files && e.target.files[0];
+          if (f) await uploadBgToLibrary(f);
+        });
+      }
       if (btnRunExport) btnRunExport.onclick = runGongmunExport;
       if (fileImportBundle) fileImportBundle.addEventListener('change', handleImportFileSelect);
       if (btnRunImport) btnRunImport.onclick = runGongmunImport;
@@ -4872,6 +5869,7 @@
       if (!S.user.isAdmin) return;
       S.editingTemplateId = t.id;
       S.pendingBgDataUrl = null;
+      S.pendingBgAdjust = null;
       const modal = document.getElementById('modal-template-meta');
       document.getElementById('tpl-modal-title').textContent = '양식 설정 수정';
       document.getElementById('inp-tpl-name').value = t.name || '';
@@ -4886,6 +5884,7 @@
     function closeTplModal() {
       document.getElementById('modal-template-meta').style.display = 'none';
       S.pendingBgDataUrl = null;
+      S.pendingBgAdjust = null;
       S.editingTemplateId = null;
     }
 
@@ -4910,10 +5909,17 @@
         paper: 'A4',
         orientation,
         docNo: { prefix, next, pad },
-        boxes: isEdit && existingTpl ? existingTpl.boxes : [],
+        boxes: isEdit && existingTpl ? existingTpl.boxes : S.boxes,
       };
       if (S.pendingBgDataUrl) {
         newTpl.bgDataUrl = S.pendingBgDataUrl;
+      }
+      if (S.pendingBgAdjust) {
+        newTpl.bg = {
+          scale: S.pendingBgAdjust.scale,
+          offsetXPct: S.pendingBgAdjust.offsetXPct,
+          offsetYPct: S.pendingBgAdjust.offsetYPct,
+        };
       }
 
       const res = await apiFetch(`/api/gongmun/templates/${templateId}`, {
@@ -4924,6 +5930,7 @@
       if (res.ok) {
         document.getElementById('modal-template-meta').style.display = 'none';
         S.pendingBgDataUrl = null;
+        S.pendingBgAdjust = null;
         S.editingTemplateId = null;
         await loadTemplates();
         const savedTpl = S.templates.find((t) => t.id === templateId);
@@ -4935,9 +5942,23 @@
 
     // 양식 편집 저장
     async function saveCurrentTemplate() {
-      if (!S.currentTemplate) return;
+      if (!S.currentTemplate) {
+        // 새로 만드는 양식(아직 이름 미지정) -> 이름·방향·접두어 모달 오픈 후 S.boxes 함께 저장
+        S.editingTemplateId = null;
+        const modal = document.getElementById('modal-template-meta');
+        document.getElementById('tpl-modal-title').textContent = '새 양식 저장';
+        document.getElementById('inp-tpl-name').value = '';
+        document.getElementById('sel-tpl-orientation').value = S.pendingDocOrientation || 'portrait';
+        document.getElementById('inp-tpl-docno-prefix').value = '';
+        document.getElementById('inp-tpl-docno-next').value = '1';
+        document.getElementById('inp-tpl-docno-pad').value = '0';
+        updateTplDocNoPreview();
+        modal.style.display = 'flex';
+        return;
+      }
       const tpl = S.currentTemplate;
       const curDocNo = tpl.docNo || {};
+      const curBg = tpl.bg || {};
       const payload = {
         name: tpl.name,
         paper: 'A4',
@@ -4948,6 +5969,13 @@
           pad: (Number.isInteger(curDocNo.pad) && curDocNo.pad >= 0 && curDocNo.pad <= 6) ? curDocNo.pad : 0,
         },
         boxes: S.boxes,
+        bg: {
+          w: curBg.w || 0,
+          h: curBg.h || 0,
+          scale: Number.isFinite(curBg.scale) ? curBg.scale : 100,
+          offsetXPct: Number.isFinite(curBg.offsetXPct) ? curBg.offsetXPct : 0,
+          offsetYPct: Number.isFinite(curBg.offsetYPct) ? curBg.offsetYPct : 0,
+        },
       };
       if (S.pendingBgDataUrl) {
         payload.bgDataUrl = S.pendingBgDataUrl;
@@ -4960,6 +5988,7 @@
 
       if (res.ok) {
         S.pendingBgDataUrl = null;
+        S.pendingBgAdjust = null;
         await loadTemplates();
       } else {
         alert('양식 저장 실패: ' + (res.data?.error || '알 수 없는 오류'));
@@ -4978,7 +6007,7 @@
         inpAuthor.value = S.currentDoc.author || '';
         infoDocNo.textContent = S.currentDoc.docNoValue ? `문서번호: ${S.currentDoc.docNoValue}` : '문서번호 자동 부여';
       } else {
-        inpTitle.value = '';
+        inpTitle.value = S.pendingDocTitleHint || '';
         inpAuthor.value = '';
         infoDocNo.textContent = '최초 저장 시 양식의 다음 번호가 자동으로 부여됩니다.';
       }
@@ -5044,13 +6073,17 @@
       }
 
       const payload = {
-        templateId: S.currentTemplate ? S.currentTemplate.id : 'default',
+        templateId: S.currentTemplate ? S.currentTemplate.id : '',
         title,
         boxes: S.boxes,
         docNoValue,
         docNoNumber,
         author,
+        orientation: isCurrentPageLandscape() ? 'landscape' : 'portrait',
       };
+      if (S.pendingDocBgLibId) payload.bgLibId = S.pendingDocBgLibId;
+      else if (S.pendingBgDataUrl) payload.bgDataUrl = S.pendingBgDataUrl;
+      if (S.pendingDocOrientation) payload.orientation = S.pendingDocOrientation;
 
       const res = await apiFetch(`/api/gongmun/docs/${docId}`, {
         method: 'PUT',
@@ -5060,6 +6093,7 @@
       if (res.ok) {
         closeDocModal();
         await loadDocs();
+        switchTab('docs');
         await openDoc(docId);
       } else {
         alert('저장 실패: ' + (res.data?.error || '알 수 없는 오류'));
@@ -6358,6 +7392,10 @@
     // ==========================================
     async function processAndUploadImageFile(file, replaceBoxId = null) {
       if (!file) return null;
+      if (!replaceBoxId && isLayoutLocked()) {
+        alert('레이아웃이 잠겨 있어 새 이미지를 추가할 수 없습니다. 관리자에게 "레이아웃 조정"을 요청하세요.');
+        return null;
+      }
       try {
         const imgUrl = URL.createObjectURL(file);
         let imgEl;
@@ -6507,7 +7545,541 @@
       }
     }
 
+    // ==========================================
+    // 공문 배경 양식 보관함 (WD-106)
+    // ==========================================
+    let bgLibItems = [];
+
+    function openBgLibraryModal() {
+      if (!S.user.isAdmin) {
+        alert('배경 보관함 관리는 관리자 로그인 후 이용할 수 있습니다.');
+        openLoginModal('admin');
+        return;
+      }
+      const inpName = document.getElementById('inp-bglib-name');
+      if (inpName) inpName.value = '';
+      const modal = document.getElementById('modal-bg-library');
+      if (modal) modal.style.display = 'flex';
+      loadBgLibrary();
+    }
+
+    function closeBgLibraryModal() {
+      const modal = document.getElementById('modal-bg-library');
+      if (modal) modal.style.display = 'none';
+    }
+
+    // 배경 미리보기 확대 모달 (WD-135)
+    function openBgPreviewModal(item) {
+      const modal = document.getElementById('modal-bg-preview');
+      const titleEl = document.getElementById('bg-preview-title');
+      const imgEl = document.getElementById('bg-preview-img');
+      if (!modal || !imgEl) return;
+      if (titleEl) titleEl.textContent = item.name || '배경 미리보기';
+      imgEl.src = '';
+      modal.style.display = 'flex';
+      fetch(withSitePrefix(`/api/gongmun/backgrounds/${item.id}`), { headers: getAuthHeaders() })
+        .then((r) => r.ok ? r.blob() : null)
+        .then((b) => { if (b) imgEl.src = URL.createObjectURL(b); })
+        .catch(() => { });
+    }
+
+    function closeBgPreviewModal() {
+      const modal = document.getElementById('modal-bg-preview');
+      if (modal) modal.style.display = 'none';
+    }
+
+    async function loadBgLibrary() {
+      const res = await apiFetch('/api/gongmun/backgrounds');
+      if (res.ok && res.data && Array.isArray(res.data.backgrounds)) {
+        bgLibItems = res.data.backgrounds;
+      } else {
+        bgLibItems = [];
+      }
+      renderBgLibraryList();
+    }
+
+    function renderBgLibraryList() {
+      const container = document.getElementById('bglib-list-container');
+      if (!container) return;
+      container.replaceChildren();
+
+      if (!bgLibItems || bgLibItems.length === 0) {
+        container.appendChild(el('div', { class: 'empty-state', style: { padding: '1.2rem' } },
+          '보관함에 저장된 배경이 없습니다. 새 배경을 올리거나 양식 목록에서 [배경보관]을 눌러 추가하세요.'
+        ));
+        return;
+      }
+
+      for (const item of bgLibItems) {
+        const thumb = el('img', {
+          alt: item.name,
+          title: '클릭하여 크게보기',
+          style: {
+            width: '56px',
+            height: '76px',
+            objectFit: 'contain',
+            background: '#ffffff',
+            border: '1px solid var(--line)',
+            borderRadius: '0.25rem',
+            flexShrink: '0',
+            cursor: 'pointer',
+          },
+          onclick: () => openBgPreviewModal(item)
+        });
+        fetch(withSitePrefix(`/api/gongmun/backgrounds/${item.id}`), { headers: getAuthHeaders() })
+          .then((r) => r.ok ? r.blob() : null)
+          .then((b) => { if (b) thumb.src = URL.createObjectURL(b); })
+          .catch(() => { });
+
+        const info = el('div', { style: { flex: '1', minWidth: '0', display: 'flex', flexDirection: 'column', gap: '0.2rem' } },
+          el('div', { style: { fontWeight: '600', fontSize: '0.88rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, item.name),
+          el('div', { style: { fontSize: '0.75rem', color: 'var(--sub)' } },
+            `${item.orientation === 'landscape' ? '가로' : '세로'} · ${(item.ext || 'png').toUpperCase()} · ${item.w || '?'}×${item.h || '?'} · ${formatAttBytes(item.size || 0)}`
+          ),
+          el('div', { style: { display: 'flex', gap: '0.35rem', flexWrap: 'wrap', marginTop: '0.25rem' } },
+            el('button', {
+              type: 'button',
+              class: 'btn primary',
+              style: { fontSize: '0.75rem', padding: '0.2rem 0.55rem' },
+              onclick: () => useBgFromLibrary(item)
+            }, '이 배경으로 새 양식'),
+            el('button', {
+              type: 'button',
+              class: 'btn faint',
+              style: { fontSize: '0.75rem', padding: '0.2rem 0.55rem' },
+              onclick: () => downloadBgFromLibrary(item)
+            }, 'PC 저장'),
+            el('button', {
+              type: 'button',
+              class: 'btn danger',
+              style: { fontSize: '0.75rem', padding: '0.2rem 0.55rem' },
+              onclick: () => deleteBgFromLibrary(item)
+            }, '삭제')
+          )
+        );
+
+        const row = el('div', {
+          class: 'item-card',
+          style: { display: 'flex', gap: '0.7rem', alignItems: 'center' }
+        }, thumb, info);
+        container.appendChild(row);
+      }
+    }
+
+    async function uploadBgToLibrary(file) {
+      const inpName = document.getElementById('inp-bglib-name');
+      const customName = inpName ? inpName.value.trim() : '';
+      const defaultName = file.name ? file.name.replace(/\.[^.]+$/, '') : '배경';
+      const name = (customName || defaultName).slice(0, 60);
+
+      try {
+        let dataUrl = '';
+        let orientation = 'portrait';
+        if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+          const buf = await file.arrayBuffer();
+          const pdfDoc = await window.pdfjsLib.getDocument({ data: buf, isEvalSupported: false }).promise;
+          dataUrl = await renderPdfPageToDataUrl(pdfDoc, 1);
+          const page = await pdfDoc.getPage(1);
+          const vp = page.getViewport({ scale: 1 });
+          if (vp.width > vp.height) orientation = 'landscape';
+        } else {
+          dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.onerror = reject;
+            reader.readAsDataURL(file);
+          });
+          const im = await new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => resolve(img);
+            img.onerror = reject;
+            img.src = dataUrl;
+          });
+          if (im.naturalWidth > im.naturalHeight) orientation = 'landscape';
+        }
+
+        const res = await apiFetch('/api/gongmun/backgrounds', {
+          method: 'POST',
+          body: JSON.stringify({ name, bgDataUrl: dataUrl, orientation }),
+        });
+        if (!res.ok || !res.data || !res.data.ok) {
+          alert('배경 저장 실패: ' + ((res.data && res.data.error) || res.status));
+          return;
+        }
+        if (inpName) inpName.value = '';
+        await loadBgLibrary();
+      } catch (err) {
+        alert('배경 파일 처리 오류: ' + (err?.message || ''));
+      }
+    }
+
+    async function useBgFromLibrary(item) {
+      try {
+        const res = await fetch(withSitePrefix(`/api/gongmun/backgrounds/${item.id}`), { headers: getAuthHeaders() });
+        if (!res.ok) {
+          alert('배경 이미지를 불러오지 못했습니다.');
+          return;
+        }
+        const blob = await res.blob();
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = reject;
+          reader.readAsDataURL(blob);
+        });
+        closeBgLibraryModal();
+        startNewTemplateWithBg(dataUrl, item.orientation || 'portrait');
+      } catch (err) {
+        alert('배경 불러오기 오류: ' + (err?.message || ''));
+      }
+    }
+
+    async function triggerAuthBlobDownload(url, fallbackName) {
+      const res = await fetch(withSitePrefix(url), { headers: getAuthHeaders() });
+      if (!res.ok) {
+        alert('파일 다운로드 실패 (' + res.status + ')');
+        return;
+      }
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = fallbackName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(objUrl), 1000);
+    }
+
+    async function downloadBgFromLibrary(item) {
+      const fname = `${(item.name || item.id).replace(/[\\/:*?"<>|\r\n]/g, '_')}.${item.ext || 'png'}`;
+      await triggerAuthBlobDownload(`/api/gongmun/backgrounds/${item.id}?download=1`, fname);
+    }
+
+    async function deleteBgFromLibrary(item) {
+      if (!confirm(`보관함에서 '${item.name}' 배경을 삭제하시겠습니까?\n(이미 사용 중인 양식에는 영향을 주지 않습니다)`)) return;
+      const res = await apiFetch(`/api/gongmun/backgrounds/${item.id}`, { method: 'DELETE' });
+      if (res.ok) {
+        await loadBgLibrary();
+      } else {
+        alert('삭제 실패: ' + ((res.data && res.data.error) || ''));
+      }
+    }
+
+    async function saveTemplateBgToLibrary(t) {
+      if (!t || !t.id) return;
+      const res = await apiFetch('/api/gongmun/backgrounds', {
+        method: 'POST',
+        body: JSON.stringify({ fromTemplateId: t.id, name: `${t.name} 배경` }),
+      });
+      if (res.ok && res.data && res.data.ok) {
+        alert(`'${t.name}' 배경을 배경 보관함에 저장했습니다.`);
+      } else {
+        alert('배경 보관 실패: ' + ((res.data && res.data.error) || ''));
+      }
+    }
+
+    async function downloadTemplateBg(t) {
+      if (!t || !t.id) return;
+      const ext = (t.bg && t.bg.file && t.bg.file.endsWith('.jpg')) ? 'jpg' : 'png';
+      const fname = `${(t.name || t.id).replace(/[\\/:*?"<>|\r\n]/g, '_')}.${ext}`;
+      await triggerAuthBlobDownload(`/api/gongmun/bg/${t.id}?download=1`, fname);
+    }
+
+    // ==========================================
+    // 새 공문 작성 / 새 양식 배경 선택 모달 (WD-107/108)
+    // ==========================================
+    let newDocBgPurpose = 'doc';
+
+    function renderNewDocCopyList(filterText = '', targetEl = null, onPicked = null) {
+      const listEl = targetEl || document.getElementById('newdoc-copy-list');
+      if (!listEl) return;
+      listEl.replaceChildren();
+
+      const q = filterText.trim().toLowerCase();
+      const filtered = (S.docs || []).filter((d) => {
+        if (!q) return true;
+        const title = (d.title || '').toLowerCase();
+        const docNo = (d.docNoValue || '').toLowerCase();
+        return title.includes(q) || docNo.includes(q);
+      });
+
+      if (!S.docs || S.docs.length === 0) {
+        listEl.appendChild(el('div', { class: 'empty-state', style: { padding: '0.5rem' } }, '저장된 공문이 없습니다.'));
+        return;
+      }
+      if (filtered.length === 0) {
+        listEl.appendChild(el('div', { class: 'empty-state', style: { padding: '0.5rem' } }, '검색 결과가 없습니다.'));
+        return;
+      }
+
+      for (const d of filtered) {
+        const st = DOC_STATUS_LABELS[d.status] ? d.status : 'draft';
+        listEl.appendChild(el('button', {
+          type: 'button',
+          class: 'item-card',
+          style: { textAlign: 'left', cursor: 'pointer', padding: '0.4rem 0.6rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem' },
+          onclick: () => {
+            if (onPicked) {
+              onPicked(d);
+            } else {
+              closeNewDocBgModal();
+              duplicateDoc(d.id);
+            }
+          }
+        },
+          el('div', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: '600', fontSize: '0.82rem' } }, d.title || '(제목 없음)'),
+          el('div', { style: { fontSize: '0.72rem', color: 'var(--sub)', whiteSpace: 'nowrap', flexShrink: '0' } }, DOC_STATUS_LABELS[st])
+        ));
+      }
+    }
+
+    async function openNewDocBgModal(purpose = 'doc') {
+      newDocBgPurpose = (purpose === 'template') ? 'template' : 'doc';
+      const modal = document.getElementById('modal-new-doc-bg');
+      const titleEl = document.getElementById('newdoc-bg-modal-title');
+      const tplSec = document.getElementById('newdoc-tpl-section');
+      const tplListEl = document.getElementById('newdoc-tpl-list');
+      const copySec = document.getElementById('newdoc-copy-section');
+      const copySearchEl = document.getElementById('newdoc-copy-search');
+      const bgLabelEl = document.getElementById('newdoc-bg-section-label');
+      const listEl = document.getElementById('new-doc-bg-list');
+      if (!modal || !listEl) return;
+
+      if (newDocBgPurpose === 'template') {
+        if (titleEl) titleEl.textContent = '📐 새 양식 만들기 — 배경 선택';
+        if (tplSec) tplSec.style.display = 'none';
+        if (copySec) copySec.style.display = 'none';
+        if (bgLabelEl) bgLabelEl.textContent = '새 양식에 사용할 배경을 선택하세요 (선택 후 상자 배치 → 💾 저장)';
+      } else {
+        if (titleEl) titleEl.textContent = '✨ 새 공문 작성 — 양식·배경 선택';
+        if (tplSec) tplSec.style.display = 'flex';
+        if (copySec) copySec.style.display = 'flex';
+        if (copySearchEl) copySearchEl.value = '';
+        renderNewDocCopyList('');
+        if (bgLabelEl) bgLabelEl.textContent = '3. 배경만 골라 새로 만들기';
+        if (tplListEl) {
+          tplListEl.replaceChildren();
+          if (!S.templates || S.templates.length === 0) {
+            tplListEl.appendChild(el('div', { class: 'empty-state', style: { padding: '0.6rem', gridColumn: '1 / -1' } }, '등록된 양식이 없습니다.'));
+          } else {
+            for (const t of S.templates) {
+              tplListEl.appendChild(el('button', {
+                type: 'button',
+                class: 'item-card',
+                style: { textAlign: 'left', cursor: 'pointer', padding: '0.45rem 0.6rem', display: 'flex', flexDirection: 'column', gap: '0.15rem' },
+                onclick: () => {
+                  closeNewDocBgModal();
+                  selectTemplate(t, true);
+                }
+              },
+                el('div', { style: { fontWeight: '600', fontSize: '0.82rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', width: '100%' } }, t.name),
+                el('div', { style: { fontSize: '0.72rem', color: 'var(--sub)' } }, `${t.orientation === 'landscape' ? '가로' : '세로'} · 글상자 ${(t.boxes || []).length}개`)
+              ));
+            }
+          }
+        }
+      }
+
+      modal.style.display = 'flex';
+      await loadAndRenderBgLibraryGrid(listEl, {
+        emptyText: '보관함에 저장된 배경이 없습니다. 위에서 빈 백지나 PC 파일을 선택해 시작하세요.',
+        onPick: (item, dataUrl) => {
+          startNewBlankDoc({ bgLibId: item.id, bgDataUrl: dataUrl, orientation: item.orientation || 'portrait', bgName: item.name });
+        }
+      });
+    }
+
+    async function loadAndRenderBgLibraryGrid(listEl, { emptyText = '보관함에 저장된 배경이 없습니다.', onPick }) {
+      listEl.replaceChildren(el('div', { class: 'empty-state', style: { padding: '1rem', gridColumn: '1 / -1' } }, '배경 목록을 불러오는 중...'));
+      const res = await apiFetch('/api/gongmun/backgrounds');
+      const items = (res.ok && res.data && Array.isArray(res.data.backgrounds)) ? res.data.backgrounds : [];
+      listEl.replaceChildren();
+
+      if (items.length === 0) {
+        listEl.appendChild(el('div', { class: 'empty-state', style: { padding: '1rem', gridColumn: '1 / -1' } }, emptyText));
+        return;
+      }
+
+      for (const item of items) {
+        const thumb = el('img', {
+          alt: item.name,
+          style: {
+            width: '100%',
+            height: '110px',
+            objectFit: 'contain',
+            background: '#ffffff',
+            borderRadius: '0.25rem',
+            border: '1px solid var(--line)',
+          }
+        });
+        fetch(withSitePrefix(`/api/gongmun/backgrounds/${item.id}`), { headers: getAuthHeaders() })
+          .then((r) => r.ok ? r.blob() : null)
+          .then((b) => { if (b) thumb.src = URL.createObjectURL(b); })
+          .catch(() => { });
+
+        const card = el('button', {
+          type: 'button',
+          class: 'item-card',
+          style: { textAlign: 'left', cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: '0.35rem', padding: '0.5rem' },
+          onclick: async () => {
+            try {
+              const r = await fetch(withSitePrefix(`/api/gongmun/backgrounds/${item.id}`), { headers: getAuthHeaders() });
+              if (!r.ok) { alert('배경 이미지를 불러오지 못했습니다.'); return; }
+              const blob = await r.blob();
+              const dataUrl = await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result || ''));
+                reader.onerror = reject;
+                reader.readAsDataURL(blob);
+              });
+              if (onPick) onPick(item, dataUrl);
+            } catch (err) {
+              alert('배경 선택 오류: ' + (err?.message || ''));
+            }
+          }
+        },
+          thumb,
+          el('div', { style: { fontWeight: '600', fontSize: '0.8rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', width: '100%' } }, item.name),
+          el('div', { style: { fontSize: '0.72rem', color: 'var(--sub)' } }, item.orientation === 'landscape' ? '가로 (A4)' : '세로 (A4)')
+        );
+        listEl.appendChild(card);
+      }
+    }
+
+    async function openDocLoadBgModal() {
+      const modal = document.getElementById('modal-doc-load-bg');
+      const listEl = document.getElementById('doc-load-bg-list');
+      if (!modal || !listEl) return;
+      modal.style.display = 'flex';
+      await loadAndRenderBgLibraryGrid(listEl, {
+        emptyText: '보관함에 저장된 배경이 없습니다. 위에서 PC 파일로 불러오세요.',
+        onPick: (item, dataUrl) => {
+          applyLoadedDocBg({ bgLibId: item.id, bgDataUrl: dataUrl, orientation: item.orientation || 'portrait' });
+        }
+      });
+    }
+
+    function closeDocLoadBgModal() {
+      const modal = document.getElementById('modal-doc-load-bg');
+      if (modal) modal.style.display = 'none';
+    }
+
+    function applyLoadedDocBg({ bgLibId = null, bgDataUrl = null, orientation = 'portrait' } = {}) {
+      closeDocLoadBgModal();
+      S.pendingDocBgLibId = bgLibId || null;
+      S.pendingBgDataUrl = bgDataUrl || null;
+      S.pendingDocOrientation = orientation === 'landscape' ? 'landscape' : 'portrait';
+      if (S.currentDoc) {
+        S.currentDoc.orientation = S.pendingDocOrientation;
+      }
+      renderCanvas();
+    }
+
+    function closeNewDocBgModal() {
+      const modal = document.getElementById('modal-new-doc-bg');
+      if (modal) modal.style.display = 'none';
+    }
+
+    function startNewBlankDoc({ bgLibId = null, bgDataUrl = null, orientation = 'portrait', bgName = '' } = {}) {
+      const isTplMode = (newDocBgPurpose === 'template');
+      closeNewDocBgModal();
+      S.currentTemplate = null;
+      S.currentDoc = null;
+      S.editingTemplateId = null;
+      S.boxes = [];
+      S.selectedBoxId = null;
+      S.pendingDocBgLibId = bgLibId || null;
+      S.pendingBgDataUrl = bgDataUrl || null;
+      S.pendingBgAdjust = (isTplMode && bgDataUrl) ? { scale: 100, offsetXPct: 0, offsetYPct: 0 } : null;
+      S.pendingDocOrientation = orientation === 'landscape' ? 'landscape' : 'portrait';
+      S.mode = isTplMode ? 'template_edit' : 'doc';
+      S.docLayoutUnlocked = false;
+
+      if (isTplMode) {
+        document.getElementById('mode-badge').textContent = '새 양식 편집';
+        document.getElementById('mode-badge').style.background = 'var(--primary)';
+        document.getElementById('mode-badge').style.color = '#ffffff';
+        document.getElementById('doc-title-display').textContent = '[새 양식] 상자 배치 후 [💾 저장]을 누르세요';
+      } else {
+        document.getElementById('mode-badge').textContent = '작성 모드';
+        document.getElementById('mode-badge').style.background = 'var(--card-sub)';
+        document.getElementById('mode-badge').style.color = 'var(--sub)';
+        document.getElementById('doc-title-display').textContent = bgName ? `[${bgName}] 새 작성` : '[새 공문] 직접 작성';
+      }
+
+      renderCanvas();
+      renderProps();
+      if (!isTplMode) switchTab('docs');
+    }
+
+    // 마우스 오버 즉시 안내 툴팁 (WD-109)
+    function initHoverTooltips() {
+      if (document.getElementById('gongmun-hover-tip')) return;
+      const tipEl = document.createElement('div');
+      tipEl.id = 'gongmun-hover-tip';
+      tipEl.className = 'gongmun-hover-tip';
+      document.body.appendChild(tipEl);
+
+      let activeTarget = null;
+      const hideTip = () => {
+        tipEl.style.display = 'none';
+        if (activeTarget && activeTarget.dataset && activeTarget.dataset.origTitle) {
+          activeTarget.setAttribute('title', activeTarget.dataset.origTitle);
+          delete activeTarget.dataset.origTitle;
+        }
+        activeTarget = null;
+      };
+
+      const positionTip = (target) => {
+        const rect = target.getBoundingClientRect();
+        tipEl.style.display = 'block';
+        const tipW = tipEl.offsetWidth || 200;
+        const tipH = tipEl.offsetHeight || 28;
+        let left = rect.left + (rect.width / 2) - (tipW / 2);
+        left = Math.max(8, Math.min(window.innerWidth - tipW - 8, left));
+        let top = rect.bottom + 8;
+        if (top + tipH > window.innerHeight - 8) {
+          top = Math.max(8, rect.top - tipH - 8);
+        }
+        tipEl.style.left = `${Math.round(left)}px`;
+        tipEl.style.top = `${Math.round(top)}px`;
+      };
+
+      document.addEventListener('mouseover', (e) => {
+        const target = e.target && e.target.closest('[data-tip], button[title], label[title], a[title]');
+        if (!target) {
+          if (activeTarget) hideTip();
+          return;
+        }
+        const msg = target.getAttribute('data-tip') || target.getAttribute('title');
+        if (!msg) return;
+        if (activeTarget && activeTarget !== target) hideTip();
+        activeTarget = target;
+        if (target.hasAttribute('title')) {
+          target.dataset.origTitle = target.getAttribute('title');
+          target.removeAttribute('title');
+        }
+        tipEl.textContent = msg;
+        positionTip(target);
+      });
+
+      document.addEventListener('mouseout', (e) => {
+        if (!activeTarget) return;
+        const related = e.relatedTarget;
+        if (!related || !activeTarget.contains(related)) {
+          hideTip();
+        }
+      });
+
+      document.addEventListener('mousedown', hideTip, true);
+      window.addEventListener('scroll', hideTip, true);
+    }
+
     // 디버깅 및 자동화 노출
+    window.openNewDocBgModal = openNewDocBgModal;
+    window.openBgLibraryModal = openBgLibraryModal;
+    window.closeBgLibraryModal = closeBgLibraryModal;
     window.processAndUploadImageFile = processAndUploadImageFile;
     window.openTransferModal = openTransferModal;
     window.closeTransferModal = closeTransferModal;
