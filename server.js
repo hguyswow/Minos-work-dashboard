@@ -3119,38 +3119,66 @@ function migrateWorklogMasterV2(master, allowBackup = true) {
   return master;
 }
 
-function computeExcelUnmapped(master) {
-  const out = { quantities: [], crew: [], equip: [], material: [] };
+function loadExcelMappingKeySets() {
+  const sets = { quantities: new Set(), crew: new Set(), equip: new Set(), material: new Set() };
   const { mapPath } = resolveWdExcelPaths();
   const fallbackMap = path.join(__dirname, 'tools', 'wd-excel', 'mapping.json');
   const finalMapPath = mapPath || (fs.existsSync(fallbackMap) ? fallbackMap : null);
-  if (!finalMapPath || !fs.existsSync(finalMapPath)) return out;
+  if (!finalMapPath || !fs.existsSync(finalMapPath)) return sets;
   try {
     const mapCfg = JSON.parse(fs.readFileSync(finalMapPath, 'utf8'));
-    const ret = (master && master.retired) || {};
-    const retQ = new Set(ret.quantities || []);
-    const retC = new Set(ret.crew || []);
-    const retE = new Set(ret.equip || []);
-    const retM = new Set(ret.material || []);
-    const mapQ = new Set(Object.keys(mapCfg.quantities || {}));
-    const mapC = new Set(Object.keys(mapCfg.crew || {}));
-    const mapE = new Set(Object.keys(mapCfg.equip || {}));
-    const mapM = new Set(Object.keys(mapCfg.material || {}));
-
-    for (const q of (master.quantities || [])) {
-      if (!retQ.has(q.key) && !mapQ.has(q.key)) out.quantities.push(q.key);
-    }
-    for (const c of (master.crew || [])) {
-      if (!retC.has(c) && !mapC.has(c)) out.crew.push(c);
-    }
-    for (const e of (master.equip || [])) {
-      if (!retE.has(e) && !mapE.has(e)) out.equip.push(e);
-    }
-    for (const m of (master.material || [])) {
-      if (!retM.has(m.name) && !mapM.has(m.name)) out.material.push(m.name);
-    }
+    sets.quantities = new Set(Object.keys(mapCfg.quantities || {}));
+    sets.crew = new Set(Object.keys(mapCfg.crew || {}));
+    sets.equip = new Set(Object.keys(mapCfg.equip || {}));
+    sets.material = new Set(Object.keys(mapCfg.material || {}));
   } catch { }
+  return sets;
+}
+
+function computeExcelUnmapped(master) {
+  const out = { quantities: [], crew: [], equip: [], material: [] };
+  const sets = loadExcelMappingKeySets();
+  const ret = (master && master.retired) || {};
+  const retQ = new Set(ret.quantities || []);
+  const retC = new Set(ret.crew || []);
+  const retE = new Set(ret.equip || []);
+  const retM = new Set(ret.material || []);
+
+  for (const q of (master.quantities || [])) {
+    if (!retQ.has(q.key) && !sets.quantities.has(q.key)) out.quantities.push(q.key);
+  }
+  for (const c of (master.crew || [])) {
+    if (!retC.has(c) && !sets.crew.has(c)) out.crew.push(c);
+  }
+  for (const e of (master.equip || [])) {
+    if (!retE.has(e) && !sets.equip.has(e)) out.equip.push(e);
+  }
+  for (const m of (master.material || [])) {
+    if (!retM.has(m.name) && !sets.material.has(m.name)) out.material.push(m.name);
+  }
   return out;
+}
+
+function hasWorklogItemHistory(logsMap, masterDraft, kind, key) {
+  const opVal = Number((masterDraft.opening && masterDraft.opening[kind] && masterDraft.opening[kind][key]) || 0);
+  if (opVal !== 0) return true;
+  for (const obj of logsMap.values()) {
+    if (!obj || typeof obj !== 'object') continue;
+    const sec = obj[kind];
+    if (sec && Object.prototype.hasOwnProperty.call(sec, key)) {
+      const v = sec[key];
+      if (typeof v === 'number' && v !== 0) return true;
+      if (typeof v === 'string' && v.trim() !== '' && Number(v) !== 0) return true;
+      if (v && typeof v === 'object') {
+        if (Number(v.today || 0) !== 0 || Number(v.prev || 0) !== 0) return true;
+      }
+    }
+    const adj = obj.prevAdjust && obj.prevAdjust[kind];
+    if (adj && Object.prototype.hasOwnProperty.call(adj, key) && Number(adj[key] || 0) !== 0) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function loadAllWorklogLogsMap() {
@@ -3286,27 +3314,19 @@ function buildWdExcelDayPayload(dateStr, logObj, computed, master) {
   const sections = master.sections || [];
   const qMap = {};
   for (const [k, v] of Object.entries(computed.quantities || {})) {
-    if (v.prevCum !== 0 || v.today !== 0) {
-      qMap[k] = { prevCum: v.prevCum, today: v.today };
-    }
+    qMap[k] = { prevCum: v.prevCum, today: v.today };
   }
   const cMap = {};
   for (const [k, v] of Object.entries(computed.crew || {})) {
-    if (v.prev !== 0 || v.today !== 0) {
-      cMap[k] = { prev: v.prev, today: v.today };
-    }
+    cMap[k] = { prev: v.prev, today: v.today };
   }
   const eMap = {};
   for (const [k, v] of Object.entries(computed.equip || {})) {
-    if (v.prev !== 0 || v.today !== 0) {
-      eMap[k] = { prev: v.prev, today: v.today };
-    }
+    eMap[k] = { prev: v.prev, today: v.today };
   }
   const mMap = {};
   for (const [k, v] of Object.entries(computed.material || {})) {
-    if (v.prevCum !== 0 || v.today !== 0) {
-      mMap[k] = { prevCum: v.prevCum, today: v.today };
-    }
+    mMap[k] = { prevCum: v.prevCum, today: v.today };
   }
   const payload = {
     date: dateStr,
@@ -3882,6 +3902,10 @@ async function handleWorklogApi(req, res, p, url) {
       const cur = ensureWorklogMaster();
       const draft = JSON.parse(JSON.stringify(cur));
       const pendingLogRenames = [];
+      let cachedMapSets = null;
+      let cachedLogsMap = null;
+      const getMapSets = () => (cachedMapSets || (cachedMapSets = loadExcelMappingKeySets()));
+      const getLogsMap = () => (cachedLogsMap || (cachedLogsMap = loadAllWorklogLogsMap()));
       const hasCtrl = (s) => /[\x00-\x1f\x7f]/.test(s);
       const validLabel = (raw, maxLen = 40) => {
         const s = normalizeWorklogLabel(raw);
@@ -4193,6 +4217,58 @@ async function handleWorklogApi(req, res, p, url) {
             draft.retired[knd] = draft.retired[knd].map((x) => (x === from ? to : x));
           }
           pendingLogRenames.push({ kind: knd, from, to });
+        } else if (kindOp === 'deleteLeaf') {
+          const targetKey = String(op.key || '').trim();
+          const loc = findNodeLoc(draft.qtree, (n) => n.key === targetKey);
+          const qObj = draft.quantities.find((q) => q.key === targetKey);
+          if (!loc || !qObj) return json(res, 400, { error: `연산 #${oi + 1}: 리프 key(${targetKey})를 찾을 수 없습니다.` });
+          if (getMapSets().quantities.has(targetKey)) {
+            return json(res, 400, { error: '원본 양식에 포함된 항목은 삭제할 수 없고 사용 중지만 가능합니다' });
+          }
+          if (hasWorklogItemHistory(getLogsMap(), draft, 'quantities', targetKey)) {
+            return json(res, 400, { error: "기록이 있어 삭제할 수 없습니다. '사용 중지'를 사용하세요" });
+          }
+          loc.list.splice(loc.index, 1);
+          draft.quantities = draft.quantities.filter((q) => q.key !== targetKey);
+          if (draft.opening && draft.opening.quantities) delete draft.opening.quantities[targetKey];
+          if (Array.isArray(draft.retired && draft.retired.quantities)) {
+            draft.retired.quantities = draft.retired.quantities.filter((x) => x !== targetKey);
+          }
+          syncQuantitiesWithQtree();
+        } else if (kindOp === 'deleteGroup') {
+          const targetId = String(op.id || '').trim();
+          const loc = findNodeLoc(draft.qtree, (n) => !n.key && n.id === targetId);
+          if (!loc) return json(res, 400, { error: `연산 #${oi + 1}: 그룹 id(${targetId})를 찾을 수 없습니다.` });
+          if (Array.isArray(loc.node.children) && loc.node.children.length > 0) {
+            return json(res, 400, { error: '하위 항목이 있는 그룹은 삭제할 수 없습니다. 먼저 항목을 삭제하거나 이동하세요.' });
+          }
+          loc.list.splice(loc.index, 1);
+          syncQuantitiesWithQtree();
+        } else if (kindOp === 'deleteItem') {
+          const knd = op.kind;
+          if (!['crew', 'equip', 'material'].includes(knd)) {
+            return json(res, 400, { error: `연산 #${oi + 1}: deleteItem kind는 crew/equip/material만 가능합니다.` });
+          }
+          const targetName = String(op.name || op.key || '').trim();
+          const exists = knd === 'material'
+            ? draft.material.some((m) => m.name === targetName)
+            : draft[knd].includes(targetName);
+          if (!exists) return json(res, 400, { error: `연산 #${oi + 1}: 항목(${knd}:${targetName})을 찾을 수 없습니다.` });
+          if (getMapSets()[knd].has(targetName)) {
+            return json(res, 400, { error: '원본 양식에 포함된 항목은 삭제할 수 없고 사용 중지만 가능합니다' });
+          }
+          if (hasWorklogItemHistory(getLogsMap(), draft, knd, targetName)) {
+            return json(res, 400, { error: "기록이 있어 삭제할 수 없습니다. '사용 중지'를 사용하세요" });
+          }
+          if (knd === 'material') {
+            draft.material = draft.material.filter((m) => m.name !== targetName);
+          } else {
+            draft[knd] = draft[knd].filter((x) => x !== targetName);
+          }
+          if (draft.opening && draft.opening[knd]) delete draft.opening[knd][targetName];
+          if (Array.isArray(draft.retired && draft.retired[knd])) {
+            draft.retired[knd] = draft.retired[knd].filter((x) => x !== targetName);
+          }
         } else {
           return json(res, 400, { error: `연산 #${oi + 1}: 알 수 없는 op(${kindOp}).` });
         }

@@ -291,7 +291,13 @@
     .flow-card {
       width: var(--wl-card-w, fit-content);
       max-width: 100%;
+      min-width: 0;
+      box-sizing: border-box;
       flex: 0 0 auto;
+    }
+    .flow-card-body {
+      min-width: 0;
+      overflow-x: auto;
     }
     .flow-card .card-header {
       gap: 0.5rem;
@@ -584,7 +590,7 @@
       vertical-align: middle;
     }
     @media print {
-      .wl-noprint { display: none !important; }
+      .wl-noprint, .topbar, .wl-help-banner, #lnk-guide { display: none !important; }
     }
     .wl-sheet td.cell .wl-inp {
       width: 100%;
@@ -734,6 +740,13 @@
       opacity: 0.45;
       cursor: not-allowed;
     }
+    .qtree-btn.danger {
+      color: var(--danger, #dc2626);
+      border-color: var(--danger, #dc2626);
+    }
+    .qtree-btn.danger:hover:not(:disabled) {
+      background: rgba(220, 38, 38, 0.1);
+    }
     .qtree-inline-add {
       display: flex;
       flex-wrap: wrap;
@@ -748,6 +761,34 @@
     @media (max-width: 600px) {
       .qtree-row { padding: 0.3rem; }
       .qtree-indent { flex: 1 1 100%; }
+    }
+    .wl-help-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.65rem;
+      padding: 0.55rem 0.85rem;
+      margin-bottom: 0.75rem;
+      border: 1px solid var(--accent);
+      border-radius: 8px;
+      background: var(--accent-soft);
+      color: var(--text);
+      font-size: 0.84rem;
+      line-height: 1.45;
+    }
+    .wl-help-banner-text {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+    .wl-help-banner-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      flex-shrink: 0;
+    }
+    .wl-help-close {
+      padding: 0.15rem 0.45rem;
+      line-height: 1.1;
     }
   </style>
 </head>
@@ -784,6 +825,7 @@
       <button id="btn-print" class="btn sm" type="button">🖨 인쇄</button>
       <button id="btn-delete" class="btn danger sm" type="button">🗑 이 날 일지 삭제</button>
       <button id="btn-master" class="btn sm" type="button" style="display:none;">⚙ 마스터</button>
+      <a id="lnk-guide" class="btn sm" target="_blank" rel="noopener noreferrer" title="작업일지 사용 가이드">❓ 가이드</a>
       <button id="btn-theme" class="btn sm" type="button" title="테마 전환">🌓</button>
       <span id="auth-label" class="sub-hint"></span>
       <button id="btn-auth" class="btn sm" type="button">로그인</button>
@@ -797,6 +839,13 @@
   </section>
 
   <main id="main-content" class="container" style="display:none;">
+    <div id="wl-help-banner" class="wl-help-banner wl-noprint" role="note" style="display:none;">
+      <span id="wl-help-text" class="wl-help-banner-text">금일 작업·투입량을 입력하고 💾 저장(Ctrl+S)하면 월별 엑셀이 갱신됩니다. 날씨는 입력 방식(수동/자동/가져오기)을 고를 수 있고, 관리자는 ⚙ 마스터에서 공종·인력·장비·자재와 서명란을 편집합니다.</span>
+      <span class="wl-help-banner-actions">
+        <a id="lnk-banner-guide" class="btn sm" target="_blank" rel="noopener noreferrer">가이드 열기</a>
+        <button id="btn-help-dismiss" class="btn sm wl-help-close" type="button" aria-label="안내 닫기" title="닫기">×</button>
+      </span>
+    </div>
     <!-- 양식형 보기 (원본 엑셀 양식 그대로) -->
     <section id="form-view-wrap">
       <div id="form-toolbar" class="form-toolbar">
@@ -904,13 +953,23 @@
     <div class="cards-toolbar">
       <div style="display:flex; align-items:center; gap:0.5rem;">
         <strong style="font-size:0.86rem;">3~6. 수량 · 인력 · 장비 · 자재 현황</strong>
-        <span class="sub-hint">각 카드는 내용 폭에 맞춰 자동 배치되며, 열 수(자동/1~4)를 카드별로 지정할 수 있습니다.</span>
+        <span class="sub-hint">한 줄 카드 수(카드 배열)와 카드 내부 열 수(자동/1~4)를 각각 지정할 수 있습니다.</span>
       </div>
       <div style="display:flex; gap:0.35rem; flex-wrap:wrap; align-items:center;">
         <button id="btn-expand-all" class="btn sm" type="button">모두 펴기</button>
         <button id="btn-collapse-all" class="btn sm" type="button">모두 접기</button>
-        <label style="display:inline-flex; align-items:center; gap:0.25rem; font-size:0.78rem; color:var(--sub);">
-          전체 열 수
+        <label style="display:inline-flex; align-items:center; gap:0.25rem; font-size:0.78rem; color:var(--sub);" title="한 줄에 배치할 카드 개수">
+          한 줄 카드 수
+          <select id="sel-card-per-row" class="col-opt-select" aria-label="한 줄 카드 수">
+            <option value="auto">자동(기본)</option>
+            <option value="1">1개</option>
+            <option value="2">2개</option>
+            <option value="3">3개</option>
+            <option value="4">4개</option>
+          </select>
+        </label>
+        <label style="display:inline-flex; align-items:center; gap:0.25rem; font-size:0.78rem; color:var(--sub);" title="각 카드 내부에 표시할 서브테이블 열 수">
+          카드 내부 열 수
           <select id="sel-all-cols" class="col-opt-select" aria-label="전체 열 수">
             <option value="individual">개별(기본)</option>
             <option value="auto">자동</option>
@@ -1084,6 +1143,7 @@
       prevOverrideMode: false,
       collapsedSections: {},
       cardCols: {},
+      cardPerRow: 'auto',
       qtyInputs: new Map(),
       qtyCumCells: new Map(),
       qtyRateCells: new Map(),
@@ -1161,6 +1221,11 @@
       if (!flowWrap || !cardsWrap) return;
       if (window.innerWidth <= 600 || cardsWrap.offsetParent === null) {
         flowWrap.style.removeProperty('--wl-card-w');
+        return;
+      }
+      const fixedPerRow = Number(S.cardPerRow);
+      if (S.cardPerRow !== 'auto' && [1, 2, 3, 4].includes(fixedPerRow)) {
+        flowWrap.style.setProperty('--wl-card-w', `calc((100% - ${(fixedPerRow - 1) * 10}px) / ${fixedPerRow})`);
         return;
       }
       flowWrap.style.removeProperty('--wl-card-w');
@@ -3567,7 +3632,18 @@
                     type: 'button', class: 'qtree-btn', disabled: ro || idx === nodes.length - 1, text: '↓',
                     onclick: () => execMasterOps([{ op: 'move', id: node.id, parentId: parentId || null, index: idx + 1 }]),
                   }),
-                  moveSel
+                  moveSel,
+                  el('button', {
+                    type: 'button',
+                    class: 'qtree-btn danger',
+                    disabled: ro,
+                    text: '삭제',
+                    title: '자식이 없는 빈 그룹만 삭제 가능',
+                    onclick: async () => {
+                      if (!confirm(`'${node.label}'을 삭제할까요? 되돌릴 수 없습니다`)) return;
+                      await execMasterOps([{ op: 'deleteGroup', id: node.id }]);
+                    },
+                  })
                 )
               ));
 
@@ -3680,6 +3756,17 @@
                       if (!isRet && !confirm('지금까지의 기록·누계는 유지되며 입력 화면에서만 숨겨집니다. 언제든 복원 가능합니다.')) return;
                       await execMasterOps([{ op: isRet ? 'restore' : 'retire', kind: 'quantities', key: q.key }]);
                     },
+                  }),
+                  el('button', {
+                    type: 'button',
+                    class: 'qtree-btn danger',
+                    disabled: ro,
+                    text: '삭제',
+                    title: '기록이 없는 추가 항목만 삭제 가능',
+                    onclick: async () => {
+                      if (!confirm(`'${curLabel}'을 삭제할까요? 되돌릴 수 없습니다`)) return;
+                      await execMasterOps([{ op: 'deleteLeaf', key: q.key }]);
+                    },
                   })
                 )
               ));
@@ -3786,6 +3873,17 @@
                   onclick: async () => {
                     if (!isRet && !confirm('지금까지의 기록·누계는 유지되며 입력 화면에서만 숨겨집니다. 언제든 복원 가능합니다.')) return;
                     await execMasterOps([{ op: isRet ? 'restore' : 'retire', kind: cat, key: name }]);
+                  },
+                }),
+                el('button', {
+                  type: 'button',
+                  class: 'qtree-btn danger',
+                  disabled: ro,
+                  text: '삭제',
+                  title: '기록이 없는 추가 항목만 삭제 가능',
+                  onclick: async () => {
+                    if (!confirm(`'${name}'을 삭제할까요? 되돌릴 수 없습니다`)) return;
+                    await execMasterOps([{ op: 'deleteItem', kind: cat, name }]);
                   },
                 })
               )
@@ -3901,8 +3999,34 @@
 
     document.addEventListener('DOMContentLoaded', () => {
       document.getElementById('lnk-home').href = withSitePrefix('/');
+      const guideUrl = withSitePrefix('/guide.html') + '#section-11';
+      const lnkGuide = document.getElementById('lnk-guide');
+      if (lnkGuide) lnkGuide.href = guideUrl;
+      const lnkBannerGuide = document.getElementById('lnk-banner-guide');
+      if (lnkBannerGuide) lnkBannerGuide.href = guideUrl;
+      const helpBanner = document.getElementById('wl-help-banner');
+      const btnHelpDismiss = document.getElementById('btn-help-dismiss');
+      if (helpBanner) {
+        let dismissed = false;
+        try { dismissed = localStorage.getItem('wl_help_dismissed') === '1'; } catch { }
+        helpBanner.style.display = dismissed ? 'none' : '';
+      }
+      if (btnHelpDismiss && helpBanner) {
+        btnHelpDismiss.addEventListener('click', () => {
+          helpBanner.style.display = 'none';
+          try { localStorage.setItem('wl_help_dismissed', '1'); } catch { }
+        });
+      }
       loadCollapsedState();
       loadColsState();
+      try {
+        const savedPerRow = localStorage.getItem('wl_card_per_row');
+        S.cardPerRow = ['auto', '1', '2', '3', '4'].includes(savedPerRow) ? savedPerRow : 'auto';
+      } catch {
+        S.cardPerRow = 'auto';
+      }
+      const selPerRowInit = document.getElementById('sel-card-per-row');
+      if (selPerRowInit) selPerRowInit.value = S.cardPerRow;
 
       document.getElementById('btn-prev-day').onclick = () => loadDate(shiftYmd(S.date || todayLocalYmd(), -1));
       document.getElementById('btn-next-day').onclick = () => loadDate(shiftYmd(S.date || todayLocalYmd(), 1));
@@ -4105,9 +4229,22 @@
         });
         scheduleUnifyCardWidths();
       };
+      const selPerRow = document.getElementById('sel-card-per-row');
+      if (selPerRow) {
+        selPerRow.onchange = (e) => {
+          const v = String(e.target.value || 'auto');
+          S.cardPerRow = ['auto', '1', '2', '3', '4'].includes(v) ? v : 'auto';
+          try { localStorage.setItem('wl_card_per_row', S.cardPerRow); } catch { }
+          scheduleUnifyCardWidths();
+        };
+      }
       document.getElementById('btn-reset-cols').onclick = () => {
         S.cardCols = {};
         saveColsState();
+        S.cardPerRow = 'auto';
+        try { localStorage.setItem('wl_card_per_row', 'auto'); } catch { }
+        const selPR = document.getElementById('sel-card-per-row');
+        if (selPR) selPR.value = 'auto';
         const allSel = document.getElementById('sel-all-cols');
         if (allSel) allSel.value = 'individual';
         document.querySelectorAll('#cards-flow-wrap .flow-card').forEach((card) => {
