@@ -1,0 +1,4430 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>작업일지 — 작업현황 대시보드</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('theme') || localStorage.getItem('wd_theme');
+        if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+      } catch (e) { }
+    })();
+  </script>
+  <style>
+    :root[data-theme="light"] {
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --card-sub: #f8fafc;
+      --line: #cbd5e1;
+      --line-soft: #e2e8f0;
+      --text: #0f172a;
+      --sub: #64748b;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --accent-soft: #eff6ff;
+      --ok: #16a34a;
+      --ok-soft: #dcfce7;
+      --warn: #d97706;
+      --warn-soft: #fef3c7;
+      --danger: #dc2626;
+      --danger-soft: #fee2e2;
+      --shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+    }
+    :root[data-theme="dark"] {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-sub: #0f172a;
+      --line: #334155;
+      --line-soft: #1e293b;
+      --text: #f1f5f9;
+      --sub: #94a3b8;
+      --accent: #3b82f6;
+      --accent-hover: #60a5fa;
+      --accent-soft: rgba(59, 130, 246, 0.16);
+      --ok: #22c55e;
+      --ok-soft: rgba(34, 197, 94, 0.18);
+      --warn: #f59e0b;
+      --warn-soft: rgba(245, 158, 11, 0.18);
+      --danger: #ef4444;
+      --danger-soft: rgba(239, 68, 68, 0.18);
+      --shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Malgun Gothic", "맑은 고딕", system-ui, -apple-system, sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--card);
+      border-bottom: 1px solid var(--line);
+      padding: 0.55rem 1rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.6rem;
+      box-shadow: var(--shadow);
+    }
+    .topbar-left, .topbar-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.45rem;
+    }
+    .page-title {
+      font-size: 1.05rem;
+      font-weight: 700;
+      margin: 0 0.35rem 0 0;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      padding: 0.4rem 0.7rem;
+      border-radius: 6px;
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--text);
+      font: inherit;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      text-decoration: none;
+    }
+    .btn:hover:not(:disabled) { background: var(--card-sub); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
+    .btn.danger { color: var(--danger); border-color: var(--danger); }
+    .btn.danger:hover:not(:disabled) { background: var(--danger-soft); }
+    .btn.sm { padding: 0.25rem 0.55rem; font-size: 0.78rem; }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.22rem 0.55rem;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      border: 1px solid transparent;
+    }
+    .badge.ok { background: var(--ok-soft); color: var(--ok); }
+    .badge.warn { background: var(--warn-soft); color: var(--warn); }
+    .badge.danger { background: var(--danger-soft); color: var(--danger); }
+    .badge.sub { background: var(--card-sub); color: var(--sub); border-color: var(--line); }
+
+    input[type="date"], input[type="text"], input[type="number"], input[type="password"], select, textarea {
+      font: inherit;
+      color: var(--text);
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      padding: 0.32rem 0.5rem;
+    }
+    input:focus, textarea:focus, select:focus {
+      outline: 2px solid var(--accent);
+      outline-offset: -1px;
+    }
+    input.invalid, textarea.invalid {
+      border-color: var(--danger) !important;
+      background: var(--danger-soft);
+    }
+    input[readonly], textarea[readonly] {
+      background: var(--card-sub);
+      color: var(--sub);
+    }
+
+    .container {
+      max-width: 1600px;
+      margin: 0 auto;
+      padding: 0.3rem 0.65rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      padding: 0.32rem 0.55rem;
+      box-shadow: var(--shadow);
+    }
+    .card-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.35rem;
+      margin-bottom: 0.25rem;
+      padding-bottom: 0.2rem;
+      border-bottom: 1px solid var(--line-soft);
+    }
+    .card-title {
+      font-size: 0.9rem;
+      font-weight: 700;
+      margin: 0;
+    }
+    .sub-hint {
+      font-size: 0.75rem;
+      color: var(--sub);
+    }
+
+    .basic-compact-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.55rem 0.8rem;
+    }
+    .basic-inline-field {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+    }
+    .basic-inline-field label {
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: var(--sub);
+      white-space: nowrap;
+    }
+    .basic-inline-field input.w-weather { width: 112px; padding: 0.2rem 0.4rem; font-size: 0.82rem; }
+    .basic-inline-field input.w-num { width: 68px; padding: 0.2rem 0.4rem; font-size: 0.82rem; text-align: right; }
+    table.progress-mini {
+      border-collapse: collapse;
+      font-size: 0.76rem;
+      margin-left: auto;
+    }
+    table.progress-mini th, table.progress-mini td {
+      border: 1px solid var(--line-soft);
+      padding: 1px 5px;
+      text-align: center;
+      white-space: nowrap;
+    }
+    table.progress-mini th {
+      background: var(--card-sub);
+      color: var(--sub);
+      font-weight: 700;
+    }
+    table.progress-mini input {
+      width: 66px;
+      padding: 1px 4px;
+      font-size: 0.76rem;
+      text-align: right;
+    }
+
+    .work-sections-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 0.45rem;
+    }
+    @media (max-width: 1100px) {
+      .work-sections-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 600px) {
+      .work-sections-grid { grid-template-columns: 1fr; }
+    }
+    .work-sec-box {
+      border: 1px solid var(--line-soft);
+      border-radius: 6px;
+      padding: 0.35rem 0.45rem;
+      background: var(--card-sub);
+      display: flex;
+      flex-direction: column;
+      gap: 0.28rem;
+    }
+    .work-sec-title {
+      font-weight: 700;
+      font-size: 0.8rem;
+    }
+    .work-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 0.28rem;
+    }
+    .work-stack .field {
+      gap: 0.12rem;
+    }
+    .work-stack .field label {
+      font-size: 0.72rem;
+    }
+    .work-stack textarea {
+      width: 100%;
+      height: 54px;
+      min-height: 54px;
+      resize: vertical;
+      font-size: 0.75rem;
+      line-height: 1.22;
+      padding: 0.18rem 0.32rem;
+    }
+    .work-stack textarea.today-ta {
+      height: 62px;
+      min-height: 62px;
+    }
+
+    .cards-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.4rem;
+      padding: 0.25rem 0.55rem;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      box-shadow: var(--shadow);
+    }
+    .cards-flow {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: flex-start;
+    }
+    .flow-card {
+      width: var(--wl-card-w, fit-content);
+      max-width: 100%;
+      flex: 0 0 auto;
+    }
+    .flow-card .card-header {
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+    .flow-card .card-title-btn {
+      background: transparent;
+      border: 0;
+      padding: 0;
+      color: var(--text);
+      font: inherit;
+      font-size: 0.88rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+    }
+    .flow-card .card-title-btn:hover {
+      color: var(--accent);
+    }
+    .col-opt-select {
+      font-size: 0.74rem;
+      padding: 1px 4px;
+      border-radius: 4px;
+      height: 22px;
+    }
+    .subtables-row {
+      display: flex;
+      flex-wrap: nowrap;
+      gap: 6px;
+      align-items: flex-start;
+    }
+    .flow-card.collapsed .flow-card-body {
+      display: none;
+    }
+    .card-total-bar {
+      margin-top: 3px;
+      padding: 2px 6px;
+      background: var(--accent-soft);
+      border: 1px solid var(--line-soft);
+      border-radius: 4px;
+      font-size: 11.5px;
+      font-weight: 700;
+      display: flex;
+      justify-content: space-between;
+      gap: 0.6rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+    }
+    table.wl-table {
+      width: auto;
+      border-collapse: collapse;
+      font-size: 11.5px;
+      line-height: 1.2;
+      table-layout: auto;
+    }
+    @media (max-width: 600px) {
+      .flow-card { width: 100%; }
+      .subtables-row { flex-direction: column; }
+    }
+    table.wl-table th, table.wl-table td {
+      border: 1px solid var(--line-soft);
+      padding: 0 4px;
+      height: 19px;
+      vertical-align: middle;
+      white-space: nowrap;
+    }
+    table.wl-table th {
+      background: var(--card-sub);
+      font-weight: 700;
+      text-align: center;
+      color: var(--sub);
+      height: 21px;
+    }
+    table.wl-table th.col-name,
+    table.wl-table td.col-name {
+      max-width: 30ch;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    table.wl-table td.num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    table.wl-table td.ctr {
+      text-align: center;
+    }
+    table.wl-table td.inp-cell {
+      width: 68px;
+      padding: 0 2px;
+    }
+    table.wl-table input.num-inp {
+      width: 66px;
+      max-width: 72px;
+      height: 16px;
+      text-align: right;
+      padding: 0 3px;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .auth-gate {
+      max-width: 440px;
+      margin: 4rem auto;
+      text-align: center;
+      padding: 2rem 1.5rem;
+    }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(15, 23, 42, 0.55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      width: 100%;
+      max-width: 420px;
+      max-height: 88vh;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+    }
+    .modal-box.wide { max-width: 920px; }
+    .modal-head {
+      padding: 0.8rem 1rem;
+      border-bottom: 1px solid var(--line-soft);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 700;
+    }
+    .modal-body {
+      padding: 0.9rem 1rem;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+    .modal-foot {
+      padding: 0.75rem 1rem;
+      border-top: 1px solid var(--line-soft);
+      display: flex;
+      justify-content: flex-end;
+      gap: 0.5rem;
+    }
+    .tab-row {
+      display: flex;
+      gap: 0.4rem;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      padding: 0.35rem 0.7rem;
+      border-radius: 6px;
+      border: 1px solid var(--line);
+      background: var(--card-sub);
+      color: var(--text);
+      font: inherit;
+      font-size: 0.83rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    #toast-area {
+      position: fixed;
+      bottom: 1rem;
+      right: 1rem;
+      z-index: 120;
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+      max-width: 360px;
+    }
+    .toast {
+      padding: 0.6rem 0.9rem;
+      border-radius: 8px;
+      color: #fff;
+      background: #0f172a;
+      font-size: 0.84rem;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+    }
+    .toast.ok { background: #15803d; }
+    .toast.warn { background: #b45309; }
+    .toast.err { background: #b91c1c; }
+
+    #print-iframe {
+      position: fixed;
+      width: 0;
+      height: 0;
+      border: 0;
+      visibility: hidden;
+    }
+
+    /* 양식형 보기 전용 스타일 (다크 테마에서도 양식 종이 카드 고정) */
+    .view-switch {
+      display: inline-flex;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      overflow: hidden;
+      background: var(--card-sub);
+    }
+    .view-switch .btn-vs {
+      border: 0;
+      background: transparent;
+      color: var(--sub);
+      font: inherit;
+      font-size: 0.8rem;
+      font-weight: 700;
+      padding: 0.3rem 0.6rem;
+      cursor: pointer;
+    }
+    .view-switch .btn-vs.active {
+      background: var(--accent);
+      color: #ffffff;
+    }
+    @media (max-width: 600px) {
+      .view-switch { display: none !important; }
+    }
+    .form-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.4rem 0.7rem;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      box-shadow: var(--shadow);
+      margin-bottom: 0.6rem;
+    }
+    .form-toolbar-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.4rem;
+    }
+    .form-viewport {
+      width: 100%;
+      overflow-x: auto;
+      padding: 0.4rem 0 1rem 0;
+      display: flex;
+      justify-content: center;
+    }
+    .wl-form-paper {
+      background: #ffffff;
+      color: #0f172a;
+      padding: 12px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.12);
+      display: inline-block;
+    }
+    .wl-sheet td.cell.wl-has-input {
+      padding: 0;
+      writing-mode: horizontal-tb !important;
+      text-orientation: mixed !important;
+      letter-spacing: normal !important;
+    }
+    .wl-sheet table.sheet tbody tr:last-child td.cell {
+      border-bottom: 1px solid #000000 !important;
+    }
+    .wl-unmapped-dot {
+      display: inline-block;
+      margin-left: 3px;
+      padding: 0 3px;
+      border-radius: 3px;
+      background: #fef3c7;
+      color: #b45309;
+      border: 1px solid #f59e0b;
+      font-size: 9px;
+      font-weight: 700;
+      line-height: 1.2;
+      vertical-align: middle;
+    }
+    @media print {
+      .wl-noprint { display: none !important; }
+    }
+    .wl-sheet td.cell .wl-inp {
+      width: 100%;
+      height: 100%;
+      min-height: 16px;
+      border: 0;
+      outline: none;
+      margin: 0;
+      padding: 0 2px;
+      background: rgba(219, 234, 254, 0.45);
+      color: #0f172a;
+      font: inherit;
+      line-height: 1.15;
+      box-sizing: border-box;
+      display: block;
+    }
+    .wl-sheet td.cell .wl-inp.num {
+      text-align: right;
+    }
+    .wl-sheet td.cell .wl-inp.ro {
+      background: rgba(241, 245, 249, 0.65);
+      color: #334155;
+      cursor: default;
+    }
+    .wl-sheet td.cell .wl-inp:focus:not(.ro) {
+      background: #fef9c3;
+      box-shadow: inset 0 0 0 1.5px #2563eb;
+    }
+    .wl-sheet td.cell .wl-inp.invalid {
+      background: #fee2e2;
+      box-shadow: inset 0 0 0 1.5px #dc2626;
+    }
+    .form-loading-msg {
+      padding: 2rem;
+      text-align: center;
+      color: var(--sub);
+      font-size: 0.9rem;
+    }
+
+    /* WD-159 마스터 트리 편집기 UI */
+    .qtree-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.45rem;
+      margin-bottom: 0.45rem;
+      padding: 0.35rem 0.5rem;
+      background: var(--card-sub);
+      border: 1px solid var(--line-soft);
+      border-radius: 6px;
+      font-size: 0.8rem;
+    }
+    .qtree-list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .qtree-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.3rem;
+      padding: 0.24rem 0.4rem;
+      border: 1px solid var(--line-soft);
+      border-radius: 5px;
+      background: var(--card);
+      font-size: 0.8rem;
+    }
+    .qtree-row.qtree-group {
+      background: var(--card-sub);
+      font-weight: 600;
+    }
+    .qtree-row.qtree-retired {
+      opacity: 0.62;
+    }
+    .qtree-row.qtree-retired .qtree-lbl-inp,
+    .qtree-row.qtree-retired .master-item-name {
+      text-decoration: line-through;
+      color: var(--sub);
+    }
+    .qtree-indent {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      min-width: 140px;
+      flex: 1 1 180px;
+    }
+    .qtree-toggle {
+      width: 20px;
+      height: 20px;
+      padding: 0;
+      border: 1px solid var(--line-soft);
+      border-radius: 4px;
+      background: var(--card);
+      color: var(--text);
+      font-size: 0.7rem;
+      cursor: pointer;
+      flex: 0 0 auto;
+    }
+    .qtree-lbl-inp {
+      min-width: 90px;
+      flex: 1 1 120px;
+      padding: 2px 5px;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      background: var(--card);
+      color: var(--text);
+      font: inherit;
+    }
+    .qtree-badge {
+      display: inline-block;
+      padding: 1px 5px;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .qtree-badge.cnt {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .qtree-badge.retired {
+      background: var(--line-soft);
+      color: var(--sub);
+    }
+    .qtree-badge.unmapped {
+      background: var(--warn-soft);
+      color: var(--warn);
+    }
+    .qtree-actions {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.22rem;
+    }
+    .qtree-btn {
+      padding: 1px 6px;
+      font-size: 0.74rem;
+      border-radius: 4px;
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--text);
+      cursor: pointer;
+    }
+    .qtree-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .qtree-inline-add {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.3rem 0.5rem;
+      border: 1px dashed var(--accent);
+      border-radius: 5px;
+      background: var(--accent-soft);
+      font-size: 0.8rem;
+    }
+    @media (max-width: 600px) {
+      .qtree-row { padding: 0.3rem; }
+      .qtree-indent { flex: 1 1 100%; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <a id="lnk-home" class="btn sm" href="/">← 대시보드</a>
+      <h1 class="page-title">📒 작업일지</h1>
+      <button id="btn-prev-day" class="btn sm" type="button" title="이전 날짜">◀ 전일</button>
+      <input id="inp-date" type="date">
+      <button id="btn-next-day" class="btn sm" type="button" title="다음 날짜">다음날 ▶</button>
+      <button id="btn-today" class="btn sm" type="button">오늘</button>
+      <span id="badge-doc-exists" class="badge sub">미작성</span>
+      <button id="badge-adjust" class="badge warn" type="button" style="display:none; cursor:pointer;" title="누계 보정 상세 보기">누계 보정 0건</button>
+      <div id="adjust-popover" style="display:none; position:fixed; z-index:1200; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:0.65rem 0.8rem; box-shadow:0 8px 24px rgba(0,0,0,0.22); max-width:420px; font-size:0.8rem; color:var(--text);">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; margin-bottom:0.4rem;">
+          <strong id="adjust-popover-title">누계 보정 내역</strong>
+          <button id="btn-adjust-pop-close" class="btn sm" type="button" style="padding:0.1rem 0.4rem;">✕</button>
+        </div>
+        <div id="adjust-popover-note" class="sub-hint" style="margin-bottom:0.35rem;"></div>
+        <ul id="adjust-popover-list" style="margin:0; padding-left:1.1rem; max-height:220px; overflow-y:auto;"></ul>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div id="view-switch" class="view-switch" role="group" aria-label="보기 전환">
+        <button id="btn-view-form" class="btn-vs active" type="button">양식형</button>
+        <button id="btn-view-cards" class="btn-vs" type="button">카드형</button>
+      </div>
+      <span id="badge-save-status" class="badge sub">저장됨</span>
+      <span id="badge-excel-sync" class="badge sub">동기화 대기</span>
+      <button id="btn-save" class="btn primary sm" type="button" title="Ctrl+S">💾 저장</button>
+      <button id="btn-dl-month" class="btn sm" type="button">📊 엑셀(이 달)</button>
+      <button id="btn-dl-day" class="btn sm" type="button">📄 엑셀(이 날)</button>
+      <button id="btn-print" class="btn sm" type="button">🖨 인쇄</button>
+      <button id="btn-delete" class="btn danger sm" type="button">🗑 이 날 일지 삭제</button>
+      <button id="btn-master" class="btn sm" type="button" style="display:none;">⚙ 마스터</button>
+      <button id="btn-theme" class="btn sm" type="button" title="테마 전환">🌓</button>
+      <span id="auth-label" class="sub-hint"></span>
+      <button id="btn-auth" class="btn sm" type="button">로그인</button>
+    </div>
+  </header>
+
+  <section id="auth-gate" class="card auth-gate" style="display:none;">
+    <h2 style="margin-top:0;">작업일지 로그인 필요</h2>
+    <p class="sub-hint">사무실 또는 관리자 비밀번호로 로그인한 뒤 작업일지를 작성·출력할 수 있습니다.</p>
+    <button id="btn-gate-login" class="btn primary" type="button">로그인하기</button>
+  </section>
+
+  <main id="main-content" class="container" style="display:none;">
+    <!-- 양식형 보기 (원본 엑셀 양식 그대로) -->
+    <section id="form-view-wrap">
+      <div id="form-toolbar" class="form-toolbar">
+        <div class="form-toolbar-group">
+          <strong style="font-size:0.86rem;">원본 양식 입력</strong>
+          <span id="lbl-form-project" class="sub-hint">공사명: -</span>
+          <label style="display:inline-flex; align-items:center; gap:0.3rem; font-size:0.82rem; cursor:pointer; margin-left:0.5rem;">
+            <input id="chk-form-prev-override" type="checkbox"> 전일 내용 직접 수정
+          </label>
+          <button id="btn-form-prev-revert" class="btn sm" type="button" style="display:none;">승계로 되돌리기</button>
+          <select id="sel-form-weather-mode" class="btn sm" aria-label="날씨 입력 방식" style="margin-left:0.5rem;" title="날씨 입력 방식">
+            <option value="manual">날씨: 수동 입력</option>
+            <option value="auto">날씨: 자동 입력</option>
+            <option value="import">날씨: 가져오기</option>
+          </select>
+          <button id="btn-form-weather-import" class="btn sm" type="button" style="display:none;">🌤 날씨 가져오기</button>
+        </div>
+        <div class="form-toolbar-group">
+          <button id="btn-zoom-out" class="btn sm" type="button" title="축소">−</button>
+          <button id="btn-zoom-reset" class="btn sm" type="button" title="100%로">100%</button>
+          <button id="btn-zoom-in" class="btn sm" type="button" title="확대">+</button>
+          <button id="btn-zoom-fit" class="btn sm" type="button" title="창 너비 자동 맞춤">자동맞춤</button>
+        </div>
+      </div>
+      <div id="form-viewport" class="form-viewport">
+        <div id="form-paper" class="wl-form-paper">
+          <div id="form-style-slot"></div>
+          <div id="form-sheet-slot"><div class="form-loading-msg">양식 구조를 불러오는 중...</div></div>
+        </div>
+      </div>
+    </section>
+
+    <div id="cards-view-wrap" style="display:none;">
+    <!-- 1. 기본 정보 & 공정률 (한 줄 압축) -->
+    <section class="card" id="sec-basic">
+      <div class="card-header">
+        <h2 class="card-title">1. 기본 정보 · 공정률</h2>
+        <div style="display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;">
+          <select id="sel-weather-mode" class="btn sm" aria-label="날씨 입력 방식" title="날씨 입력 방식">
+            <option value="manual">날씨: 수동 입력</option>
+            <option value="auto">날씨: 자동 입력</option>
+            <option value="import">날씨: 가져오기</option>
+          </select>
+          <button id="btn-weather-import" class="btn sm" type="button" style="display:none;">🌤 날씨 가져오기</button>
+          <span id="lbl-project-name" class="sub-hint">공사명: -</span>
+        </div>
+      </div>
+      <div class="basic-compact-row">
+        <div class="basic-inline-field">
+          <label for="inp-weather">날씨</label>
+          <input id="inp-weather" class="w-weather" type="text" maxlength="40" placeholder="예: 맑음">
+        </div>
+        <div class="basic-inline-field">
+          <label for="inp-temp-min">최저(℃)</label>
+          <input id="inp-temp-min" class="w-num" type="text" inputmode="decimal" placeholder="0">
+        </div>
+        <div class="basic-inline-field">
+          <label for="inp-temp-max">최고(℃)</label>
+          <input id="inp-temp-max" class="w-num" type="text" inputmode="decimal" placeholder="0">
+        </div>
+        <div class="basic-inline-field">
+          <label for="inp-rain">강우(mm)</label>
+          <input id="inp-rain" class="w-num" type="text" inputmode="decimal" placeholder="0">
+        </div>
+        <table class="progress-mini">
+          <thead>
+            <tr><th>구분</th><th>계획(소수)</th><th>실적(소수)</th><th>대비</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th>월간</th>
+              <td><input id="inp-month-plan" type="text" inputmode="decimal" placeholder="0"></td>
+              <td><input id="inp-month-actual" type="text" inputmode="decimal" placeholder="0"></td>
+              <td><input id="out-month-ratio" type="text" readonly value="-" style="width:62px;"></td>
+            </tr>
+            <tr>
+              <th>누계</th>
+              <td><input id="inp-cum-plan" type="text" inputmode="decimal" placeholder="0"></td>
+              <td><input id="inp-cum-actual" type="text" inputmode="decimal" placeholder="0"></td>
+              <td><input id="out-cum-ratio" type="text" readonly value="-" style="width:62px;"></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 2. 작업내용 (전일 승계 / 금일 입력) -->
+    <section class="card" id="sec-work">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">2. 작업내용 (전일 승계 · 금일 입력)</h2>
+          <span class="sub-hint">전일은 직전 작업일 금일 내용이 자동 승계됩니다. 전일 최대 7줄 / 금일 최대 8줄(줄당 200자).</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:0.5rem;">
+          <label style="display:inline-flex; align-items:center; gap:0.3rem; font-size:0.84rem; cursor:pointer;">
+            <input id="chk-prev-override" type="checkbox"> 전일 내용 직접 수정
+          </label>
+          <button id="btn-prev-revert" class="btn sm" type="button" style="display:none;">승계로 되돌리기</button>
+        </div>
+      </div>
+      <div id="work-sections-wrap" class="work-sections-grid"></div>
+    </section>
+
+    <!-- 3~6. 현황별 독립 카드 (공종 구간별 · 인력 · 장비 · 자재) -->
+    <div class="cards-toolbar">
+      <div style="display:flex; align-items:center; gap:0.5rem;">
+        <strong style="font-size:0.86rem;">3~6. 수량 · 인력 · 장비 · 자재 현황</strong>
+        <span class="sub-hint">각 카드는 내용 폭에 맞춰 자동 배치되며, 열 수(자동/1~4)를 카드별로 지정할 수 있습니다.</span>
+      </div>
+      <div style="display:flex; gap:0.35rem; flex-wrap:wrap; align-items:center;">
+        <button id="btn-expand-all" class="btn sm" type="button">모두 펴기</button>
+        <button id="btn-collapse-all" class="btn sm" type="button">모두 접기</button>
+        <label style="display:inline-flex; align-items:center; gap:0.25rem; font-size:0.78rem; color:var(--sub);">
+          전체 열 수
+          <select id="sel-all-cols" class="col-opt-select" aria-label="전체 열 수">
+            <option value="individual">개별(기본)</option>
+            <option value="auto">자동</option>
+            <option value="1">1열</option>
+            <option value="2">2열</option>
+            <option value="3">3열</option>
+            <option value="4">4열</option>
+          </select>
+        </label>
+        <button id="btn-reset-cols" class="btn sm" type="button">열 수 기본값으로</button>
+      </div>
+    </div>
+    <section id="cards-flow-wrap" class="cards-flow"></section>
+    </div>
+  </main>
+
+  <!-- 로그인 모달 -->
+  <div id="login-modal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-head">
+        <span>작업일지 로그인</span>
+        <button id="btn-login-close" class="btn sm" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="tab-row">
+          <button id="tab-login-office" class="tab-btn active" type="button">사무실 로그인</button>
+          <button id="tab-login-admin" class="tab-btn" type="button">관리자 로그인</button>
+        </div>
+        <div class="field">
+          <label for="inp-login-pw">비밀번호</label>
+          <input id="inp-login-pw" type="password" autocomplete="current-password">
+        </div>
+        <div id="login-err" class="sub-hint" style="color:var(--danger); display:none;"></div>
+      </div>
+      <div class="modal-foot">
+        <button id="btn-login-cancel" class="btn" type="button">취소</button>
+        <button id="btn-login-submit" class="btn primary" type="button">로그인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 삭제 확인 모달 -->
+  <div id="delete-modal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-head">
+        <span>작업일지 삭제 확인</span>
+        <button id="btn-del-close" class="btn sm" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="del-confirm-msg" style="margin:0;"></p>
+        <p class="sub-hint" style="margin:0;">삭제 시 이후 날짜의 누계·전일 승계 및 해당 달 엑셀 파일이 자동 갱신됩니다.</p>
+      </div>
+      <div class="modal-foot">
+        <button id="btn-del-cancel" class="btn" type="button">취소</button>
+        <button id="btn-del-confirm" class="btn danger" type="button">삭제</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 관리자 마스터 모달 -->
+  <div id="master-modal" class="modal-backdrop">
+    <div class="modal-box wide">
+      <div class="modal-head">
+        <span>⚙ 작업일지 마스터 설정 (관리자 전용)</span>
+        <button id="btn-master-close" class="btn sm" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <div style="border:1px solid var(--line-soft); border-radius:8px; padding:0.65rem; background:var(--card-sub);">
+          <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.5rem;">
+            <strong style="font-size:0.86rem;">📥 원본 엑셀에서 가져오기 (단일 extract-block / 전체 이력 extract-all JSON)</strong>
+            <div style="display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;">
+              <input id="inp-import-json" type="file" accept=".json,application/json" style="font-size:0.8rem;">
+              <button id="btn-import-dryrun" class="btn sm" type="button" style="display:none;">검증만(dryRun)</button>
+              <button id="btn-import-apply" class="btn primary sm" type="button" disabled>가져오기 적용</button>
+            </div>
+          </div>
+          <div id="import-preview" class="sub-hint" style="margin-top:0.4rem;">추출된 JSON 파일을 선택하면 날짜·항목 수 요약이 표시됩니다.</div>
+          <label id="import-align-wrap" style="display:none; align-items:center; gap:0.35rem; margin-top:0.35rem; font-size:0.8rem; cursor:pointer;">
+            <input id="chk-import-align" type="checkbox" checked>
+            <span id="lbl-import-align">원본 누계 불연속 0건 → 원본 누계에 맞춰 보정</span>
+          </label>
+          <details id="import-history-details" style="display:none; margin-top:0.35rem; font-size:0.78rem; color:var(--text);">
+            <summary id="import-history-summary" style="cursor:pointer; font-weight:600;"></summary>
+            <ul id="import-history-list" style="margin:0.25rem 0 0 1.2rem; padding:0; max-height:160px; overflow-y:auto;"></ul>
+          </details>
+          <details id="import-warn-details" style="display:none; margin-top:0.35rem; font-size:0.78rem; color:var(--warn);">
+            <summary id="import-warn-summary" style="cursor:pointer;"></summary>
+            <ul id="import-warn-list" style="margin:0.25rem 0 0 1.2rem; padding:0;"></ul>
+          </details>
+        </div>
+        <div class="basic-grid">
+          <div class="field">
+            <label for="m-project-name">공사명</label>
+            <input id="m-project-name" type="text" maxlength="120">
+          </div>
+          <div class="field">
+            <label for="m-sign-left">서명란 1 (현장대리인)</label>
+            <input id="m-sign-left" type="text" maxlength="80">
+          </div>
+          <div class="field">
+            <label for="m-sign-right">서명란 2 (책임기술인)</label>
+            <input id="m-sign-right" type="text" maxlength="80">
+          </div>
+        </div>
+        <div class="tab-row">
+          <button id="mtab-qty" class="tab-btn active" type="button">공종 설계수량·이월값</button>
+          <button id="mtab-crew" class="tab-btn" type="button">인력 이월값</button>
+          <button id="mtab-equip" class="tab-btn" type="button">장비 이월값</button>
+          <button id="mtab-mat" class="tab-btn" type="button">자재 이월값</button>
+        </div>
+        <div id="master-table-wrap" class="table-wrap" style="max-height:48vh;"></div>
+      </div>
+      <div class="modal-foot">
+        <button id="btn-master-cancel" class="btn" type="button">취소</button>
+        <button id="btn-master-save" class="btn primary" type="button">마스터 저장</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-area"></div>
+  <iframe id="print-iframe" title="작업일지 인쇄"></iframe>
+
+  <script>
+    'use strict';
+
+    function el(tag, props, ...children) {
+      const node = document.createElement(tag);
+      if (props) {
+        for (const [k, v] of Object.entries(props)) {
+          if (v === undefined || v === null) continue;
+          if (k === 'text') node.textContent = v;
+          else if (k === 'class') node.className = v;
+          else if (k === 'style' && typeof v === 'string') node.setAttribute('style', v);
+          else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2).toLowerCase(), v);
+          else if (k === 'checked' || k === 'disabled' || k === 'readOnly') node[k] = Boolean(v);
+          else node.setAttribute(k, String(v));
+        }
+      }
+      for (const ch of children) {
+        if (ch === null || ch === undefined || ch === false) continue;
+        node.appendChild(typeof ch === 'string' ? document.createTextNode(ch) : ch);
+      }
+      return node;
+    }
+
+    const getSiteId = () => (location.pathname.match(/^\/s\/([a-z0-9-]{1,20})(?=\/|$)/) || [])[1] || '';
+    const siteKey = (k) => {
+      const sid = getSiteId();
+      return (k === 'wd_last_site' || !sid || sid === 'main') ? k : (k + '@' + sid);
+    };
+    const withSitePrefix = (u) => {
+      const sid = getSiteId();
+      const prefix = sid ? '/s/' + sid : '';
+      if (!prefix || typeof u !== 'string' || !u.startsWith('/') || u.startsWith('//')) return u;
+      if (u === '/s' || u.startsWith('/s/') || u === '/gw' || u.startsWith('/gw/') || u.startsWith('/sites.html')) return u;
+      return prefix + u;
+    };
+
+    const S = {
+      date: '',
+      master: null,
+      log: null,
+      computed: null,
+      exists: false,
+      excelSync: null,
+      dirty: false,
+      saving: false,
+      loadSeq: 0,
+      isAdmin: false,
+      isOffice: false,
+      prevOverrideMode: false,
+      collapsedSections: {},
+      cardCols: {},
+      qtyInputs: new Map(),
+      qtyCumCells: new Map(),
+      qtyRateCells: new Map(),
+      crewInputs: new Map(),
+      crewCumCells: new Map(),
+      equipInputs: new Map(),
+      equipCumCells: new Map(),
+      matInputs: new Map(),
+      matCumCells: new Map(),
+      workPrevAreas: new Map(),
+      workTodayAreas: new Map(),
+      masterDraft: null,
+      masterTab: 'qty',
+      excelUnmapped: { quantities: [], crew: [], equip: [], material: [] },
+      masterDirtyOps: false,
+      masterShowRetired: false,
+      masterCollapsedGroups: new Set(),
+      masterInlineAdd: null,
+      importData: null,
+      viewMode: 'form',
+      formZoom: 'auto',
+      formUnavailable: false,
+      formLoaded: false,
+      formSheetWidthPx: 1226,
+      formColgroupNode: null,
+      formFixedRows: [],
+      formStyleBank: null,
+      formTemplateDigest: null,
+      formEls: {
+        inputs: new Map(),
+        displays: new Map(),
+        sums: new Map(),
+        orderedInputs: [],
+      },
+    };
+
+    function loadViewPrefs() {
+      try {
+        const vm = localStorage.getItem(siteKey('worklog_view'));
+        S.viewMode = (vm === 'cards' || vm === 'form') ? vm : 'form';
+        const zm = localStorage.getItem(siteKey('worklog_zoom'));
+        S.formZoom = zm || 'auto';
+      } catch {
+        S.viewMode = 'form';
+        S.formZoom = 'auto';
+      }
+    }
+
+    function effectiveViewMode() {
+      if (window.innerWidth <= 600 || S.formUnavailable) return 'cards';
+      return S.viewMode;
+    }
+
+    function updateViewVisibility() {
+      const mode = effectiveViewMode();
+      const formWrap = document.getElementById('form-view-wrap');
+      const cardsWrap = document.getElementById('cards-view-wrap');
+      const btnForm = document.getElementById('btn-view-form');
+      const btnCards = document.getElementById('btn-view-cards');
+      if (formWrap) formWrap.style.display = mode === 'form' ? '' : 'none';
+      if (cardsWrap) cardsWrap.style.display = mode === 'cards' ? '' : 'none';
+      if (btnForm) {
+        btnForm.classList.toggle('active', mode === 'form');
+        btnForm.disabled = S.formUnavailable;
+      }
+      if (btnCards) btnCards.classList.toggle('active', mode === 'cards');
+      if (mode === 'form' && S.formLoaded) applyFormZoom();
+      if (mode === 'cards') scheduleUnifyCardWidths();
+      else unifyCardWidths();
+    }
+
+    function unifyCardWidths() {
+      const flowWrap = document.getElementById('cards-flow-wrap');
+      const cardsWrap = document.getElementById('cards-view-wrap');
+      if (!flowWrap || !cardsWrap) return;
+      if (window.innerWidth <= 600 || cardsWrap.offsetParent === null) {
+        flowWrap.style.removeProperty('--wl-card-w');
+        return;
+      }
+      flowWrap.style.removeProperty('--wl-card-w');
+      const cards = Array.from(flowWrap.querySelectorAll('.flow-card'));
+      if (cards.length === 0) return;
+      const tempUncollapsed = [];
+      for (const c of cards) {
+        if (c.classList.contains('collapsed')) {
+          c.classList.remove('collapsed');
+          tempUncollapsed.push(c);
+        }
+      }
+      let maxW = 0;
+      for (const c of cards) {
+        const w = Math.ceil(c.getBoundingClientRect().width);
+        if (w > maxW) maxW = w;
+      }
+      for (const c of tempUncollapsed) {
+        c.classList.add('collapsed');
+      }
+      const availW = flowWrap.clientWidth;
+      if (availW > 0 && maxW > availW) maxW = availW;
+      if (maxW > 0) {
+        flowWrap.style.setProperty('--wl-card-w', `${maxW}px`);
+      }
+    }
+
+    let _unifyCardsRaf = 0;
+    function scheduleUnifyCardWidths() {
+      if (_unifyCardsRaf) return;
+      _unifyCardsRaf = requestAnimationFrame(() => {
+        _unifyCardsRaf = 0;
+        unifyCardWidths();
+      });
+    }
+
+    function applyFormZoom() {
+      const sheet = document.querySelector('#form-sheet-slot .wl-sheet');
+      const vp = document.getElementById('form-viewport');
+      const btnReset = document.getElementById('btn-zoom-reset');
+      let z = 1;
+      if (S.formZoom === 'auto') {
+        const avail = vp ? (vp.clientWidth - 28) : 1200;
+        const baseW = S.formSheetWidthPx || 1226;
+        z = Math.min(1, Math.max(0.7, avail / baseW));
+      } else {
+        const pct = Number(S.formZoom);
+        z = Number.isFinite(pct) ? Math.min(1.4, Math.max(0.7, pct / 100)) : 1;
+      }
+      if (sheet) sheet.style.zoom = z.toFixed(3);
+      if (btnReset) btnReset.textContent = `${Math.round(z * 100)}%`;
+    }
+
+    function sanitizeParsedDom(doc) {
+      doc.querySelectorAll('script, iframe, object, embed').forEach((n) => n.remove());
+      doc.querySelectorAll('*').forEach((node) => {
+        for (const attr of Array.from(node.attributes)) {
+          const name = attr.name.toLowerCase();
+          const val = String(attr.value || '').trim().toLowerCase();
+          if (name.startsWith('on') || val.startsWith('javascript:')) {
+            node.removeAttribute(attr.name);
+          }
+        }
+      });
+    }
+
+    function fmtRatePct(rateVal, designQty) {
+      if (!(designQty > 0)) return '-';
+      const pct = round6(rateVal * 100);
+      return `${pct.toFixed(2)}%`;
+    }
+
+    function updateFormRowPreview(kind, key) {
+      const inp = S.formEls.inputs.get(`today:${kind}:${key}`);
+      if (!inp) return;
+      const prevEl = S.formEls.displays.get(`prev:${kind}:${key}`);
+      const cumEl = S.formEls.displays.get(`cum:${kind}:${key}`);
+      const prevVal = prevEl ? Number(prevEl.dataset.numVal || 0) : 0;
+      const todayVal = parseInputNum(inp);
+      const cumVal = round6(prevVal + todayVal);
+      if (cumEl) {
+        cumEl.dataset.numVal = String(cumVal);
+        cumEl.textContent = fmtNum(cumVal);
+      }
+      if (kind === 'quantities') {
+        const rateEl = S.formEls.displays.get(`rate:quantities:${key}`);
+        const qMaster = (S.master && S.master.quantities || []).find((x) => x.key === key);
+        const designQty = qMaster ? Number(qMaster.designQty || 0) : 0;
+        const rateVal = designQty > 0 ? round6(cumVal / designQty) : 0;
+        if (rateEl) rateEl.textContent = fmtRatePct(rateVal, designQty);
+      } else if (kind === 'crew' || kind === 'equip') {
+        updateFormSums(kind);
+      }
+    }
+
+    function updateFormSums(kind) {
+      let prevSum = 0;
+      let todaySum = 0;
+      let cumSum = 0;
+      for (const [mk, inp] of S.formEls.inputs.entries()) {
+        const prefix = `today:${kind}:`;
+        if (!mk.startsWith(prefix)) continue;
+        const key = mk.slice(prefix.length);
+        const prevEl = S.formEls.displays.get(`prev:${kind}:${key}`);
+        const p = prevEl ? Number(prevEl.dataset.numVal || 0) : 0;
+        const t = parseInputNum(inp);
+        prevSum = round6(prevSum + p);
+        todaySum = round6(todaySum + t);
+        cumSum = round6(cumSum + round6(p + t));
+      }
+      const sp = S.formEls.sums.get(`sum:${kind}:prev`);
+      const st = S.formEls.sums.get(`sum:${kind}:today`);
+      const sc = S.formEls.sums.get(`sum:${kind}:cum`);
+      if (sp) sp.textContent = fmtNum(prevSum);
+      if (st) st.textContent = fmtNum(todaySum);
+      if (sc) sc.textContent = fmtNum(cumSum);
+    }
+
+    function updateFormProgressCalc() {
+      const mp = parseInputNum(S.formEls.inputs.get('scalar:monthPlan'));
+      const ma = parseInputNum(S.formEls.inputs.get('scalar:monthActual'));
+      const cp = parseInputNum(S.formEls.inputs.get('scalar:cumPlan'));
+      const ca = parseInputNum(S.formEls.inputs.get('scalar:cumActual'));
+      const mr = S.formEls.displays.get('calc:monthRate');
+      const md = S.formEls.displays.get('calc:monthDiff');
+      const cr = S.formEls.displays.get('calc:cumRate');
+      const cd = S.formEls.displays.get('calc:cumDiff');
+      if (mr) mr.textContent = mp > 0 ? `${((ma / mp) * 100).toFixed(2)}%` : '-';
+      if (md) md.textContent = (mp || ma) ? `${((ma - mp) * 100).toFixed(2)}%` : '-';
+      if (cr) cr.textContent = cp > 0 ? `${((ca / cp) * 100).toFixed(2)}%` : '-';
+      if (cd) cd.textContent = (cp || ca) ? `${((ca - cp) * 100).toFixed(2)}%` : '-';
+    }
+
+    function formZoneRank(mk, row, col) {
+      if (mk.startsWith('scalar:sign')) return [50, col <= 16 ? 0 : 1, row, col];
+      if (mk.startsWith('scalar:')) return [0, row, col, 0];
+      if (mk.startsWith('workPrev:') || mk.startsWith('workToday:')) {
+        return [10, col, row, 0];
+      }
+      if (mk.startsWith('today:quantities:')) return [20, col <= 16 ? 0 : 1, row, col];
+      if (mk.startsWith('today:crew:') || mk.startsWith('remark:crew:')) return [30, col <= 16 ? 0 : 1, row, col];
+      if (mk.startsWith('today:equip:') || mk.startsWith('remark:equip:')) return [35, col <= 16 ? 0 : 1, row, col];
+      if (mk.startsWith('today:material:')) return [40, col <= 16 ? 0 : 1, row, col];
+      return [99, 0, row, col];
+    }
+
+    function parseRefRowCol(tdId) {
+      const m = String(tdId || '').match(/^wl-cell-([A-Z]+)(\d+)$/);
+      if (!m) return [0, 0];
+      let c = 0;
+      for (const ch of m[1]) c = c * 26 + (ch.charCodeAt(0) - 64);
+      return [Number(m[2]), c];
+    }
+
+    function bindFormMarkers(sheetEl) {
+      S.formEls.inputs.clear();
+      S.formEls.displays.clear();
+      S.formEls.sums.clear();
+      const orderedList = [];
+
+      const editableScalarKeys = new Set([
+        'weather', 'tempMin', 'tempMax', 'rain',
+        'monthPlan', 'monthActual', 'cumPlan', 'cumActual',
+        'signLeft', 'signRight',
+      ]);
+      const numericScalarKeys = new Set(['tempMin', 'tempMax', 'rain', 'monthPlan', 'monthActual', 'cumPlan', 'cumActual']);
+
+      sheetEl.querySelectorAll('td[data-wl]').forEach((td) => {
+        const mk = td.getAttribute('data-wl') || '';
+        const [row, col] = parseRefRowCol(td.id);
+
+        if (mk.startsWith('sum:')) {
+          S.formEls.sums.set(mk, td);
+          return;
+        }
+        if (mk.startsWith('prev:') || mk.startsWith('cum:') || mk.startsWith('rate:') || mk.startsWith('design:') || mk.startsWith('calc:')) {
+          S.formEls.displays.set(mk, td);
+          return;
+        }
+        if (mk.startsWith('scalar:')) {
+          const sk = mk.slice(7);
+          if (!editableScalarKeys.has(sk)) {
+            S.formEls.displays.set(mk, td);
+            return;
+          }
+          const isNum = numericScalarKeys.has(sk);
+          td.classList.add('wl-has-input');
+          const inp = el('input', {
+            type: 'text',
+            class: isNum ? 'wl-inp num' : 'wl-inp',
+            'data-wl-inp': mk,
+          });
+          if (isNum) inp.inputMode = 'decimal';
+          inp.addEventListener('input', () => {
+            setDirty(true);
+            if (sk === 'monthPlan' || sk === 'monthActual' || sk === 'cumPlan' || sk === 'cumActual') {
+              updateFormProgressCalc();
+            }
+          });
+          td.replaceChildren(inp);
+          S.formEls.inputs.set(mk, inp);
+          orderedList.push({ inp, rank: formZoneRank(mk, row, col) });
+          return;
+        }
+        if (mk.startsWith('workPrev:') || mk.startsWith('workToday:')) {
+          const isPrev = mk.startsWith('workPrev:');
+          td.classList.add('wl-has-input');
+          const inp = el('input', {
+            type: 'text',
+            class: isPrev ? 'wl-inp ro' : 'wl-inp',
+            maxlength: '200',
+            'data-wl-inp': mk,
+          });
+          if (isPrev) inp.readOnly = !S.prevOverrideMode;
+          inp.addEventListener('input', () => setDirty(true));
+          td.replaceChildren(inp);
+          S.formEls.inputs.set(mk, inp);
+          orderedList.push({ inp, rank: formZoneRank(mk, row, col) });
+          return;
+        }
+        if (mk.startsWith('today:')) {
+          const parts = mk.split(':');
+          const kind = parts[1];
+          const key = parts.slice(2).join(':');
+          td.classList.add('wl-has-input');
+          const inp = el('input', {
+            type: 'text',
+            class: 'wl-inp num',
+            inputmode: 'decimal',
+            'data-wl-inp': mk,
+          });
+          inp.addEventListener('input', () => {
+            setDirty(true);
+            updateFormRowPreview(kind, key);
+          });
+          td.replaceChildren(inp);
+          S.formEls.inputs.set(mk, inp);
+          orderedList.push({ inp, rank: formZoneRank(mk, row, col) });
+          return;
+        }
+        // remark 등 읽기/참고 마커
+        S.formEls.displays.set(mk, td);
+      });
+
+      orderedList.sort((a, b) => {
+        for (let i = 0; i < 4; i++) {
+          if (a.rank[i] !== b.rank[i]) return a.rank[i] - b.rank[i];
+        }
+        return 0;
+      });
+      S.formEls.orderedInputs = orderedList.map((x) => x.inp);
+      S.formEls.orderedInputs.forEach((inp, idx) => {
+        inp.addEventListener('keydown', (ev) => {
+          if (ev.key !== 'Enter' && ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;
+          ev.preventDefault();
+          const dir = ev.key === 'ArrowUp' ? -1 : 1;
+          let pos = idx + dir;
+          while (pos >= 0 && pos < S.formEls.orderedInputs.length) {
+            const target = S.formEls.orderedInputs[pos];
+            if (!target.readOnly && target.offsetParent !== null) {
+              target.focus();
+              target.select();
+              break;
+            }
+            pos += dir;
+          }
+        });
+      });
+    }
+
+    function idxToCol(c) {
+      let n = c;
+      let s = '';
+      while (n > 0) {
+        const rem = (n - 1) % 26;
+        s = String.fromCharCode(65 + rem) + s;
+        n = Math.floor((n - 1) / 26);
+      }
+      return s;
+    }
+
+    function extractStyleBankFromTemplate(sheetEl) {
+      const getSt = (ref) => {
+        const td = sheetEl.querySelector(`#wl-cell-${ref}`);
+        return td ? (td.getAttribute('style') || '') : '';
+      };
+      const getRowHt = (r) => {
+        const tr = sheetEl.querySelector(`tr[data-row="${r}"]`);
+        return tr ? (tr.getAttribute('style') || 'height:19.00pt') : 'height:19.00pt';
+      };
+      return {
+        htSecHdr: getRowHt(9),
+        htWork: getRowHt(10),
+        htQtyHdr: getRowHt(25),
+        htQty: getRowHt(26),
+        htSeTitle: getRowHt(64),
+        htSeHdr: getRowHt(65),
+        htSeRow: getRowHt(66),
+        htMatTitle: getRowHt(98),
+        htMatHdr: getRowHt(100),
+        htMatRow: getRowHt(101),
+        secCorner: getSt('A9'),
+        secHdr: getSt('B9'),
+        workSide: getSt('A10'),
+        workCell: getSt('B10'),
+        qtyHdrLbl: getSt('A25'),
+        qtyHdrCol: getSt('F25'),
+        qtyGrpVert: getSt('A30'),
+        qtyGrpHoriz: getSt('A26'),
+        qtySubGrp: getSt('C32'),
+        qtyLeaf: getSt('C26'),
+        qtyUnit: getSt('F26'),
+        qtyDesign: getSt('G26'),
+        qtyPrev: getSt('I26'),
+        qtyToday: getSt('K26'),
+        qtyCum: getSt('M26'),
+        qtyRate: getSt('O26'),
+        seTitle: getSt('A64'),
+        seHdr: getSt('A65'),
+        seName: getSt('A66'),
+        sePrev: getSt('E66'),
+        seToday: getSt('H66'),
+        seCum: getSt('K66'),
+        seRem: getSt('N66'),
+        seSumLbl: getSt('A96'),
+        seSumVal: getSt('E96'),
+        matTitle: getSt('A98'),
+        matHdr: getSt('A100'),
+        matName: getSt('A101'),
+        matUnit: getSt('E101'),
+        matPrev: getSt('G101'),
+        matToday: getSt('J101'),
+        matCum: getSt('M101'),
+      };
+    }
+
+    function isWorklogItemVisible(kind, key, master, logObj, computedObj) {
+      const retArr = (master && master.retired && master.retired[kind]) || [];
+      if (!retArr.includes(key)) return true;
+      const lgVal = Number((logObj && logObj[kind] && logObj[kind][key]) || 0);
+      if (lgVal > 0) return true;
+      const compItem = computedObj && computedObj[kind] && computedObj[kind][key];
+      if (compItem) {
+        const p = Number(compItem.prevCum ?? compItem.prev ?? 0);
+        const t = Number(compItem.today || 0);
+        const c = Number(compItem.cum || 0);
+        if (p > 0 || t > 0 || c > 0) return true;
+      }
+      return false;
+    }
+
+    function filterVisibleQtree(nodes, qByKey, master, logObj, computedObj) {
+      const out = [];
+      for (const n of (nodes || [])) {
+        if (!n) continue;
+        if (n.key) {
+          if (qByKey.has(n.key) && isWorklogItemVisible('quantities', n.key, master, logObj, computedObj)) {
+            out.push({ key: n.key });
+          }
+        } else if (Array.isArray(n.children)) {
+          const ch = filterVisibleQtree(n.children, qByKey, master, logObj, computedObj);
+          if (ch.length > 0) out.push({ id: n.id, label: n.label, children: ch });
+        }
+      }
+      return out;
+    }
+
+    function countQtreeLeaves(node) {
+      if (!node) return 0;
+      if (node.key) return 1;
+      return (node.children || []).reduce((acc, ch) => acc + countQtreeLeaves(ch), 0);
+    }
+
+    function splitQtreeLeftRight(visTree) {
+      if (visTree.length === 0) return [[], []];
+      if (visTree.length === 1) return [visTree, []];
+      const counts = visTree.map(countQtreeLeaves);
+      const total = counts.reduce((a, b) => a + b, 0);
+      let bestIdx = 1;
+      let bestDiff = Infinity;
+      let acc = 0;
+      for (let i = 0; i < counts.length - 1; i++) {
+        acc += counts[i];
+        const diff = Math.abs(acc - (total - acc));
+        if (diff <= bestDiff) {
+          bestDiff = diff;
+          bestIdx = i + 1;
+        }
+      }
+      return [visTree.slice(0, bestIdx), visTree.slice(bestIdx)];
+    }
+
+    function buildDynamicFormBody(master, logObj, computedObj) {
+      const sheetSlot = document.getElementById('form-sheet-slot');
+      const sheet = sheetSlot && sheetSlot.querySelector('.wl-sheet');
+      const tbl = sheet && sheet.querySelector('table.sheet');
+      if (!tbl || !S.formStyleBank) return;
+      const sb = S.formStyleBank;
+      const unmapped = S.excelUnmapped || { quantities: [], crew: [], equip: [], material: [] };
+      const unmapQ = new Set(unmapped.quantities || []);
+      const unmapC = new Set(unmapped.crew || []);
+      const unmapE = new Set(unmapped.equip || []);
+      const unmapM = new Set(unmapped.material || []);
+
+      const tbody = el('tbody');
+      for (const fr of S.formFixedRows) {
+        tbody.appendChild(fr.cloneNode(true));
+      }
+
+      let curRow = 9;
+      const makeTd = (r, c, opts, ...children) => {
+        const td = el('td', {
+          id: `wl-cell-${idxToCol(c)}${r}`,
+          class: opts.cls || 'cell',
+          style: opts.style || '',
+          ...(opts.attrs || {}),
+        }, ...children);
+        return td;
+      };
+      const appendEmptySpan = (tr, r, startC, spanCols, styleStr) => {
+        if (spanCols <= 0) return;
+        tr.appendChild(makeTd(r, startC, {
+          style: styleStr || '',
+          attrs: spanCols > 1 ? { colspan: spanCols } : {},
+        }));
+      };
+
+      // 1) 구역 1: 작업내용 구간 열 (<=4열 원본 유지, 5~6열 균등 분할, 7열+ 6열 단위 줄바꿈)
+      const sections = (master && master.sections) || [];
+      const secChunks = [];
+      if (sections.length <= 6) {
+        secChunks.push(sections);
+      } else {
+        for (let i = 0; i < sections.length; i += 6) secChunks.push(sections.slice(i, i + 6));
+      }
+      for (const chunk of secChunks) {
+        const n = Math.max(1, chunk.length);
+        const colWidths = [];
+        if (n === 4) {
+          colWidths.push(7, 8, 8, 8);
+        } else {
+          const base = Math.floor(31 / n);
+          const rem = 31 % n;
+          for (let i = 0; i < n; i++) colWidths.push(base + (i < rem ? 1 : 0));
+        }
+
+        // 헤더 행
+        const trHdr = el('tr', { 'data-row': curRow, style: sb.htSecHdr });
+        trHdr.appendChild(makeTd(curRow, 1, { style: sb.secCorner }));
+        let cc = 2;
+        for (let i = 0; i < chunk.length; i++) {
+          const w = colWidths[i];
+          trHdr.appendChild(makeTd(curRow, cc, { style: sb.secHdr, attrs: w > 1 ? { colspan: w } : {} }, chunk[i]));
+          cc += w;
+        }
+        tbody.appendChild(trHdr);
+        curRow++;
+
+        // 전일 7행
+        for (let lineIdx = 0; lineIdx < 7; lineIdx++) {
+          const tr = el('tr', { 'data-row': curRow, style: sb.htWork });
+          if (lineIdx === 0) {
+            tr.appendChild(makeTd(curRow, 1, { style: sb.workSide, attrs: { rowspan: 7 } }, '전일'));
+          }
+          let colCursor = 2;
+          for (let i = 0; i < chunk.length; i++) {
+            const w = colWidths[i];
+            tr.appendChild(makeTd(curRow, colCursor, {
+              style: sb.workCell,
+              attrs: { 'data-wl': `workPrev:${chunk[i]}:${lineIdx}`, ...(w > 1 ? { colspan: w } : {}) },
+            }));
+            colCursor += w;
+          }
+          tbody.appendChild(tr);
+          curRow++;
+        }
+
+        // 금일 8행 (7행 rowspan + 8번째 줄)
+        for (let lineIdx = 0; lineIdx < 8; lineIdx++) {
+          const tr = el('tr', { 'data-row': curRow, style: sb.htWork });
+          if (lineIdx === 0) {
+            tr.appendChild(makeTd(curRow, 1, { style: sb.workSide, attrs: { rowspan: 7 } }, '금일'));
+          } else if (lineIdx === 7) {
+            tr.appendChild(makeTd(curRow, 1, { style: sb.secCorner }));
+          }
+          let colCursor = 2;
+          for (let i = 0; i < chunk.length; i++) {
+            const w = colWidths[i];
+            tr.appendChild(makeTd(curRow, colCursor, {
+              style: sb.workCell,
+              attrs: { 'data-wl': `workToday:${chunk[i]}:${lineIdx}`, ...(w > 1 ? { colspan: w } : {}) },
+            }));
+            colCursor += w;
+          }
+          tbody.appendChild(tr);
+          curRow++;
+        }
+      }
+
+      // 2) 구역 2: 공종 수량표 (좌/우 2반쪽, 5개 라벨열 세로 병합 + 깊이 4~5 들여쓰기 폴백)
+      const trQHead = el('tr', { 'data-row': curRow, style: sb.htQtyHdr });
+      for (const baseC of [1, 17]) {
+        trQHead.appendChild(makeTd(curRow, baseC, { style: sb.qtyHdrLbl, attrs: { colspan: 5 } }, '공 종'));
+        trQHead.appendChild(makeTd(curRow, baseC + 5, { style: sb.qtyHdrCol }, '단위'));
+        trQHead.appendChild(makeTd(curRow, baseC + 6, { style: sb.qtyHdrCol, attrs: { colspan: 2 } }, '설계수량'));
+        trQHead.appendChild(makeTd(curRow, baseC + 8, { style: sb.qtyHdrCol, attrs: { colspan: 2 } }, '전 누 계'));
+        trQHead.appendChild(makeTd(curRow, baseC + 10, { style: sb.qtyHdrCol, attrs: { colspan: 2 } }, '금 일'));
+        trQHead.appendChild(makeTd(curRow, baseC + 12, { style: sb.qtyHdrCol, attrs: { colspan: 2 } }, '누 계'));
+        trQHead.appendChild(makeTd(curRow, baseC + 14, { style: sb.qtyHdrCol, attrs: { colspan: 2 } }, '누 계 율'));
+      }
+      tbody.appendChild(trQHead);
+      curRow++;
+
+      const qByKey = new Map(((master && master.quantities) || []).map((q) => [q.key, q]));
+      const visTree = filterVisibleQtree((master && master.qtree) || [], qByKey, master, logObj, computedObj);
+      const [leftTree, rightTree] = splitQtreeLeftRight(visTree);
+
+      const flattenHalfRows = (topNodes) => {
+        const rows = [];
+        const walk = (nodes, ancestors) => {
+          for (const n of nodes) {
+            if (n.key) {
+              rows.push({ q: qByKey.get(n.key), ancestors });
+            } else if (Array.isArray(n.children)) {
+              walk(n.children, [...ancestors, n]);
+            }
+          }
+        };
+        walk(topNodes, []);
+
+        // 각 조상 레벨(0,1,2)의 연속 rowspan 계산
+        const hasSubGroup = new Map();
+        const checkSub = (node) => {
+          const has = (node.children || []).some((c) => !c.key);
+          hasSubGroup.set(node.id, has);
+          for (const c of (node.children || [])) if (!c.key) checkSub(c);
+        };
+        for (const tn of topNodes) if (!tn.key) checkSub(tn);
+
+        for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+          const row = rows[rIdx];
+          row.groupCells = [];
+          const maxGrpLvl = Math.min(3, row.ancestors.length);
+          let colOffset = 0;
+          for (let lvl = 0; lvl < maxGrpLvl; lvl++) {
+            const gNode = row.ancestors[lvl];
+            const prevSame = rIdx > 0 && rows[rIdx - 1].ancestors[lvl] && rows[rIdx - 1].ancestors[lvl].id === gNode.id;
+            const cSpan = (lvl === 0 && !hasSubGroup.get(gNode.id)) ? 2 : 1;
+            if (!prevSame) {
+              let rSpan = 1;
+              while (rIdx + rSpan < rows.length && rows[rIdx + rSpan].ancestors[lvl] && rows[rIdx + rSpan].ancestors[lvl].id === gNode.id) {
+                rSpan++;
+              }
+              const st = lvl === 0
+                ? (rSpan >= 6 ? sb.qtyGrpVert : sb.qtyGrpHoriz)
+                : (lvl === 1 ? sb.qtyGrpVert : sb.qtySubGrp);
+              row.groupCells.push({ colOffset, colSpan: cSpan, rowSpan: rSpan, label: gNode.label, style: st });
+            }
+            colOffset += cSpan;
+          }
+          row.leafColOffset = colOffset;
+          row.leafColSpan = Math.max(1, 5 - colOffset);
+          row.extraPrefix = row.ancestors.length > 3
+            ? `${'↳ '.repeat(row.ancestors.length - 3)}${row.ancestors.slice(3).map((g) => g.label).join(' > ')} > `
+            : '';
+          row.extraIndentPx = row.ancestors.length > 3 ? (row.ancestors.length - 3) * 8 : 0;
+        }
+        return rows;
+      };
+
+      const leftQRows = flattenHalfRows(leftTree);
+      const rightQRows = flattenHalfRows(rightTree);
+      const maxQRows = Math.max(leftQRows.length, rightQRows.length);
+
+      for (let i = 0; i < maxQRows; i++) {
+        const tr = el('tr', { 'data-row': curRow, style: sb.htQty });
+        for (const [halfRow, baseC] of [[leftQRows[i], 1], [rightQRows[i], 17]]) {
+          if (!halfRow) {
+            appendEmptySpan(tr, curRow, baseC, 16, sb.qtyUnit);
+            continue;
+          }
+          for (const gc of halfRow.groupCells) {
+            const attrs = {};
+            if (gc.colSpan > 1) attrs.colspan = gc.colSpan;
+            if (gc.rowSpan > 1) attrs.rowspan = gc.rowSpan;
+            tr.appendChild(makeTd(curRow, baseC + gc.colOffset, { style: gc.style, attrs }, gc.label));
+          }
+          const q = halfRow.q;
+          const lblTxt = `${halfRow.extraPrefix}${q.label || q.name || q.key}`;
+          let leafStyle = sb.qtyLeaf;
+          if (halfRow.extraIndentPx > 0) leafStyle += `padding-left:${halfRow.extraIndentPx}px;`;
+          const leafChildren = [el('span', { text: lblTxt })];
+          if (unmapQ.has(q.key)) {
+            leafChildren.push(el('span', { class: 'wl-unmapped-dot wl-noprint', text: '미반영', title: '현재 엑셀 양식에 칸이 없어 엑셀 출력에는 나오지 않습니다.' }));
+          }
+          tr.appendChild(makeTd(curRow, baseC + halfRow.leafColOffset, {
+            style: leafStyle,
+            attrs: halfRow.leafColSpan > 1 ? { colspan: halfRow.leafColSpan } : {},
+          }, ...leafChildren));
+
+          tr.appendChild(makeTd(curRow, baseC + 5, { style: sb.qtyUnit }, q.unit || ''));
+          tr.appendChild(makeTd(curRow, baseC + 6, { style: sb.qtyDesign, attrs: { colspan: 2, 'data-wl': `design:quantities:${q.key}` } }));
+          tr.appendChild(makeTd(curRow, baseC + 8, { style: sb.qtyPrev, attrs: { colspan: 2, 'data-wl': `prev:quantities:${q.key}` } }));
+          tr.appendChild(makeTd(curRow, baseC + 10, { style: sb.qtyToday, attrs: { colspan: 2, 'data-wl': `today:quantities:${q.key}` } }));
+          tr.appendChild(makeTd(curRow, baseC + 12, { style: sb.qtyCum, attrs: { colspan: 2, 'data-wl': `cum:quantities:${q.key}` } }));
+          tr.appendChild(makeTd(curRow, baseC + 14, { style: sb.qtyRate, attrs: { colspan: 2, 'data-wl': `rate:quantities:${q.key}` } }));
+        }
+        tbody.appendChild(tr);
+        curRow++;
+      }
+
+      // 3) 구역 3: 인력·장비 표
+      const trSeTitle = el('tr', { 'data-row': curRow, style: sb.htSeTitle });
+      trSeTitle.appendChild(makeTd(curRow, 1, { style: sb.seTitle, attrs: { colspan: 16 } }, '인력투입현황'));
+      trSeTitle.appendChild(makeTd(curRow, 17, { style: sb.seTitle, attrs: { colspan: 16 } }, '장비투입현황'));
+      tbody.appendChild(trSeTitle);
+      curRow++;
+
+      const trSeHdr = el('tr', { 'data-row': curRow, style: sb.htSeHdr });
+      for (const baseC of [1, 17]) {
+        trSeHdr.appendChild(makeTd(curRow, baseC, { style: sb.seHdr, attrs: { colspan: 4 } }, '구 분'));
+        trSeHdr.appendChild(makeTd(curRow, baseC + 4, { style: sb.seHdr, attrs: { colspan: 3 } }, '전일까지'));
+        trSeHdr.appendChild(makeTd(curRow, baseC + 7, { style: sb.seHdr, attrs: { colspan: 3 } }, '금 일'));
+        trSeHdr.appendChild(makeTd(curRow, baseC + 10, { style: sb.seHdr, attrs: { colspan: 3 } }, '누 계'));
+        trSeHdr.appendChild(makeTd(curRow, baseC + 13, { style: sb.seHdr, attrs: { colspan: 3 } }, '비 고'));
+      }
+      tbody.appendChild(trSeHdr);
+      curRow++;
+
+      const visCrew = ((master && master.crew) || []).filter((nm) => isWorklogItemVisible('crew', nm, master, logObj, computedObj));
+      const visEquip = ((master && master.equip) || []).filter((nm) => isWorklogItemVisible('equip', nm, master, logObj, computedObj));
+      const maxSeRows = Math.max(visCrew.length, visEquip.length);
+
+      for (let i = 0; i < maxSeRows; i++) {
+        const tr = el('tr', { 'data-row': curRow, style: sb.htSeRow });
+        for (const [name, kind, unmapSet, baseC] of [[visCrew[i], 'crew', unmapC, 1], [visEquip[i], 'equip', unmapE, 17]]) {
+          if (!name) {
+            tr.appendChild(makeTd(curRow, baseC, { style: sb.seName, attrs: { colspan: 4 } }));
+            tr.appendChild(makeTd(curRow, baseC + 4, { style: sb.sePrev, attrs: { colspan: 3 } }));
+            tr.appendChild(makeTd(curRow, baseC + 7, { style: sb.seToday, attrs: { colspan: 3 } }));
+            tr.appendChild(makeTd(curRow, baseC + 10, { style: sb.seCum, attrs: { colspan: 3 } }));
+            tr.appendChild(makeTd(curRow, baseC + 13, { style: sb.seRem, attrs: { colspan: 3 } }));
+          } else {
+            const nameChildren = [el('span', { text: name })];
+            if (unmapSet.has(name)) {
+              nameChildren.push(el('span', { class: 'wl-unmapped-dot wl-noprint', text: '미반영', title: '현재 엑셀 양식에 칸이 없어 엑셀 출력에는 나오지 않습니다.' }));
+            }
+            tr.appendChild(makeTd(curRow, baseC, { style: sb.seName, attrs: { colspan: 4 } }, ...nameChildren));
+            tr.appendChild(makeTd(curRow, baseC + 4, { style: sb.sePrev, attrs: { colspan: 3, 'data-wl': `prev:${kind}:${name}` } }));
+            tr.appendChild(makeTd(curRow, baseC + 7, { style: sb.seToday, attrs: { colspan: 3, 'data-wl': `today:${kind}:${name}` } }));
+            tr.appendChild(makeTd(curRow, baseC + 10, { style: sb.seCum, attrs: { colspan: 3, 'data-wl': `cum:${kind}:${name}` } }));
+            tr.appendChild(makeTd(curRow, baseC + 13, { style: sb.seRem, attrs: { colspan: 3, 'data-wl': `remark:${kind}:${name}` } }));
+          }
+        }
+        tbody.appendChild(tr);
+        curRow++;
+      }
+
+      // 합계 행
+      const trSeSum = el('tr', { 'data-row': curRow, style: sb.htSeRow });
+      for (const [kind, baseC] of [['crew', 1], ['equip', 17]]) {
+        trSeSum.appendChild(makeTd(curRow, baseC, { style: sb.seSumLbl, attrs: { colspan: 4 } }, '계'));
+        trSeSum.appendChild(makeTd(curRow, baseC + 4, { style: sb.seSumVal, attrs: { colspan: 3, 'data-wl': `sum:${kind}:prev` } }));
+        trSeSum.appendChild(makeTd(curRow, baseC + 7, { style: sb.seSumVal, attrs: { colspan: 3, 'data-wl': `sum:${kind}:today` } }));
+        trSeSum.appendChild(makeTd(curRow, baseC + 10, { style: sb.seSumVal, attrs: { colspan: 3, 'data-wl': `sum:${kind}:cum` } }));
+        trSeSum.appendChild(makeTd(curRow, baseC + 13, { style: sb.seRem, attrs: { colspan: 3 } }));
+      }
+      tbody.appendChild(trSeSum);
+      curRow++;
+
+      // 여백 1행
+      const trBlank = el('tr', { 'data-row': curRow, style: sb.htSeRow });
+      appendEmptySpan(trBlank, curRow, 1, 32, '');
+      tbody.appendChild(trBlank);
+      curRow++;
+
+      // 4) 구역 4: 자재 표
+      const trMatTitle = el('tr', { 'data-row': curRow, style: sb.htMatTitle });
+      trMatTitle.appendChild(makeTd(curRow, 1, { style: sb.matTitle, attrs: { rowspan: 2, colspan: 32 } }, '자재투입현황'));
+      tbody.appendChild(trMatTitle);
+      curRow++;
+      tbody.appendChild(el('tr', { 'data-row': curRow, style: sb.htMatTitle }));
+      curRow++;
+
+      const trMatHdr = el('tr', { 'data-row': curRow, style: sb.htMatHdr });
+      for (const baseC of [1, 17]) {
+        trMatHdr.appendChild(makeTd(curRow, baseC, { style: sb.matHdr, attrs: { colspan: 4 } }, '자재'));
+        trMatHdr.appendChild(makeTd(curRow, baseC + 4, { style: sb.matHdr, attrs: { colspan: 2 } }, '단위'));
+        trMatHdr.appendChild(makeTd(curRow, baseC + 6, { style: sb.matHdr, attrs: { colspan: 3 } }, '전일누계'));
+        trMatHdr.appendChild(makeTd(curRow, baseC + 9, { style: sb.matHdr, attrs: { colspan: 3 } }, '금 일'));
+        trMatHdr.appendChild(makeTd(curRow, baseC + 12, { style: sb.matHdr, attrs: { colspan: 4 } }, '누 계'));
+      }
+      tbody.appendChild(trMatHdr);
+      curRow++;
+
+      const visMat = ((master && master.material) || []).filter((m) => isWorklogItemVisible('material', m.name, master, logObj, computedObj));
+      const matLeftCnt = Math.ceil(visMat.length / 2);
+      const leftMats = visMat.slice(0, matLeftCnt);
+      const rightMats = visMat.slice(matLeftCnt);
+
+      for (let i = 0; i < matLeftCnt; i++) {
+        const tr = el('tr', { 'data-row': curRow, style: sb.htMatRow });
+        for (const [mItem, baseC] of [[leftMats[i], 1], [rightMats[i], 17]]) {
+          if (!mItem) {
+            tr.appendChild(makeTd(curRow, baseC, { style: sb.matName, attrs: { colspan: 4 } }));
+            tr.appendChild(makeTd(curRow, baseC + 4, { style: sb.matUnit, attrs: { colspan: 2 } }));
+            tr.appendChild(makeTd(curRow, baseC + 6, { style: sb.matPrev, attrs: { colspan: 3 } }));
+            tr.appendChild(makeTd(curRow, baseC + 9, { style: sb.matToday, attrs: { colspan: 3 } }));
+            tr.appendChild(makeTd(curRow, baseC + 12, { style: sb.matCum, attrs: { colspan: 4 } }));
+          } else {
+            const mChildren = [el('span', { text: mItem.name })];
+            if (unmapM.has(mItem.name)) {
+              mChildren.push(el('span', { class: 'wl-unmapped-dot wl-noprint', text: '미반영', title: '현재 엑셀 양식에 칸이 없어 엑셀 출력에는 나오지 않습니다.' }));
+            }
+            tr.appendChild(makeTd(curRow, baseC, { style: sb.matName, attrs: { colspan: 4 } }, ...mChildren));
+            tr.appendChild(makeTd(curRow, baseC + 4, { style: sb.matUnit, attrs: { colspan: 2 } }, mItem.unit || ''));
+            tr.appendChild(makeTd(curRow, baseC + 6, { style: sb.matPrev, attrs: { colspan: 3, 'data-wl': `prev:material:${mItem.name}` } }));
+            tr.appendChild(makeTd(curRow, baseC + 9, { style: sb.matToday, attrs: { colspan: 3, 'data-wl': `today:material:${mItem.name}` } }));
+            tr.appendChild(makeTd(curRow, baseC + 12, { style: sb.matCum, attrs: { colspan: 4, 'data-wl': `cum:material:${mItem.name}` } }));
+          }
+        }
+        tbody.appendChild(tr);
+        curRow++;
+      }
+
+      const oldTbody = tbl.querySelector('tbody');
+      if (oldTbody) oldTbody.replaceWith(tbody);
+      else tbl.appendChild(tbody);
+      bindFormMarkers(sheet);
+    }
+
+    async function loadFormStructureOnce() {
+      if (S.formLoaded || S.formUnavailable) return S.formLoaded;
+      try {
+        const res = await apiFetch('/api/worklog/form');
+        if (res.status === 501 || !res.ok) {
+          S.formUnavailable = true;
+          updateViewVisibility();
+          if (res.status === 501) toast('양식 엔진 미설치로 카드형 보기로 전환합니다.', 'warn');
+          return false;
+        }
+        const htmlText = await res.text();
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(htmlText, 'text/html');
+        sanitizeParsedDom(doc);
+
+        const styleSlot = document.getElementById('form-style-slot');
+        const sheetSlot = document.getElementById('form-sheet-slot');
+        const styles = Array.from(doc.querySelectorAll('style')).map((s) => document.importNode(s, true));
+        const sheet = doc.querySelector('.wl-sheet');
+        if (!sheet) throw new Error('양식 테이블(.wl-sheet)이 없습니다.');
+        const importedSheet = document.importNode(sheet, true);
+
+        styleSlot.replaceChildren(...styles);
+        sheetSlot.replaceChildren(importedSheet);
+
+        // WD-160: 템플릿에서 고정 상단 구역(R1..R8)과 4구역 스타일 뱅크를 추출해 두고,
+        // 실제 항목 4구역은 항상 JS가 마스터 트리/항목 기반으로 동적 생성(단일 경로)
+        S.formStyleBank = extractStyleBankFromTemplate(importedSheet);
+        S.formFixedRows = Array.from(importedSheet.querySelectorAll('tr[data-row]'))
+          .filter((tr) => Number(tr.getAttribute('data-row') || 0) <= 8)
+          .map((tr) => tr.cloneNode(true));
+        S.formSheetWidthPx = Number(importedSheet.getAttribute('data-width-px') || 1226) || 1226;
+        S.formLoaded = true;
+        if (S.master) {
+          buildDynamicFormBody(S.master, S.log, S.computed);
+        } else {
+          bindFormMarkers(importedSheet);
+        }
+        updateViewVisibility();
+        return true;
+      } catch (e) {
+        S.formUnavailable = true;
+        updateViewVisibility();
+        toast(`양식 로드 실패(${e.message}) → 카드형으로 전환합니다.`, 'warn');
+        return false;
+      }
+    }
+
+    function todayLocalYmd() {
+      const d = new Date();
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function shiftYmd(ymd, deltaDays) {
+      const [y, m, d] = ymd.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+      return dt.toISOString().slice(0, 10);
+    }
+
+    function round6(v) {
+      if (typeof v !== 'number' || !Number.isFinite(v)) return 0;
+      const r = Math.round(v * 1e6) / 1e6;
+      return Object.is(r, -0) ? 0 : r;
+    }
+
+    function fmtNum(v) {
+      if (v === null || v === undefined || !Number.isFinite(v)) return '-';
+      const r = round6(v);
+      if (r === 0) return '-';
+      return r.toLocaleString('ko-KR', { maximumFractionDigits: 3 });
+    }
+
+    function toast(msg, kind = '') {
+      const area = document.getElementById('toast-area');
+      const node = el('div', { class: `toast ${kind}`, text: msg });
+      area.appendChild(node);
+      setTimeout(() => { try { node.remove(); } catch { } }, 4000);
+    }
+
+    async function apiFetch(url, options = {}) {
+      const headers = { ...(options.headers || {}) };
+      const tok = localStorage.getItem(siteKey('tok'));
+      if (tok && !headers['Authorization']) {
+        headers['Authorization'] = 'Bearer ' + tok;
+      }
+      if (options.body && typeof options.body === 'string' && !headers['Content-Type']) {
+        headers['Content-Type'] = 'application/json';
+      }
+      const res = await fetch(withSitePrefix(url), { ...options, headers, credentials: 'same-origin' });
+      return res;
+    }
+
+    function loadCollapsedState() {
+      try {
+        const raw = localStorage.getItem(siteKey('worklog_collapsed'));
+        S.collapsedSections = raw ? (JSON.parse(raw) || {}) : {};
+      } catch {
+        S.collapsedSections = {};
+      }
+    }
+
+    function saveCollapsedState() {
+      try {
+        localStorage.setItem(siteKey('worklog_collapsed'), JSON.stringify(S.collapsedSections));
+      } catch { }
+    }
+
+    function loadColsState() {
+      try {
+        const raw = localStorage.getItem(siteKey('worklog_cols'));
+        const parsed = raw ? JSON.parse(raw) : {};
+        S.cardCols = (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+      } catch {
+        S.cardCols = {};
+      }
+    }
+
+    function saveColsState() {
+      try {
+        localStorage.setItem(siteKey('worklog_cols'), JSON.stringify(S.cardCols));
+      } catch { }
+    }
+
+    function resolveColCount(cardKey, itemCount) {
+      if (itemCount <= 1) return 1;
+      if (window.innerWidth <= 600) return 1;
+      const pref = S.cardCols[cardKey];
+      if (pref === 1 || pref === 2 || pref === 3 || pref === 4) {
+        return Math.min(pref, itemCount);
+      }
+      // 자동: 목표 카드 높이 약 520px (행 20px 기준 최대 24행/소표)
+      const n = Math.ceil(itemCount / 24);
+      return Math.min(4, Math.max(1, n));
+    }
+
+    function setDirty(flag) {
+      S.dirty = Boolean(flag);
+      const badge = document.getElementById('badge-save-status');
+      if (S.saving) {
+        badge.textContent = '저장 중…';
+        badge.className = 'badge warn';
+      } else if (S.dirty) {
+        badge.textContent = '수정됨';
+        badge.className = 'badge warn';
+      } else {
+        badge.textContent = '저장됨';
+        badge.className = 'badge ok';
+      }
+    }
+
+    function renderExcelSyncBadge(sync) {
+      const b = document.getElementById('badge-excel-sync');
+      if (!sync) {
+        b.textContent = '동기화 대기';
+        b.className = 'badge sub';
+        return;
+      }
+      if (sync.state === 'ok') {
+        b.textContent = '동기화 완료';
+        b.className = 'badge ok';
+      } else if (sync.state === 'pending') {
+        b.textContent = '동기화 대기';
+        b.className = 'badge warn';
+      } else if (sync.state === 'locked') {
+        b.textContent = '잠김(엑셀에서 열려 있으면 닫으세요)';
+        b.className = 'badge danger';
+      } else if (sync.state === 'disabled') {
+        b.textContent = '엔진 미설치';
+        b.className = 'badge sub';
+      } else {
+        b.textContent = String(sync.state || '대기');
+        b.className = 'badge sub';
+      }
+    }
+
+    function updateAuthUI() {
+      const lbl = document.getElementById('auth-label');
+      const btn = document.getElementById('btn-auth');
+      const btnMaster = document.getElementById('btn-master');
+      if (S.isAdmin) {
+        lbl.textContent = '관리자';
+        btn.textContent = '로그아웃';
+        btnMaster.style.display = '';
+      } else if (S.isOffice) {
+        lbl.textContent = '사무실';
+        btn.textContent = '로그아웃';
+        btnMaster.style.display = 'none';
+      } else {
+        lbl.textContent = '비로그인';
+        btn.textContent = '로그인';
+        btnMaster.style.display = 'none';
+      }
+    }
+
+    async function checkAuthAndInit() {
+      const tok = localStorage.getItem(siteKey('tok'));
+      S.isAdmin = false;
+      S.isOffice = false;
+      if (tok) {
+        try {
+          const r = await apiFetch('/api/me');
+          if (r.ok) { S.isAdmin = true; S.isOffice = true; }
+        } catch { }
+      }
+      if (!S.isAdmin) {
+        try {
+          const r = await apiFetch('/api/office/me');
+          if (r.ok) {
+            const d = await r.json();
+            if (d && (d.ok || d.isOffice || d.isAdmin)) S.isOffice = true;
+            if (d && d.isAdmin) S.isAdmin = true;
+          }
+        } catch { }
+      }
+      updateAuthUI();
+
+      if (!S.isOffice) {
+        document.getElementById('auth-gate').style.display = 'block';
+        document.getElementById('main-content').style.display = 'none';
+        return;
+      }
+      document.getElementById('auth-gate').style.display = 'none';
+      document.getElementById('main-content').style.display = 'flex';
+      loadViewPrefs();
+      updateViewVisibility();
+      const masterUnmapP = apiFetch('/api/worklog/master').then(async (r) => {
+        if (!r.ok) return;
+        const out = await r.json().catch(() => null);
+        if (out && out.excelUnmapped) S.excelUnmapped = out.excelUnmapped;
+      }).catch(() => { });
+      if (effectiveViewMode() === 'form') {
+        await Promise.all([loadFormStructureOnce(), masterUnmapP]);
+      } else {
+        await masterUnmapP;
+      }
+      await loadDate(S.date || todayLocalYmd(), true);
+    }
+
+    function buildTablesOnce(master) {
+      S.qtyInputs.clear();
+      S.qtyCumCells.clear();
+      S.qtyRateCells.clear();
+      S.crewInputs.clear();
+      S.crewCumCells.clear();
+      S.equipInputs.clear();
+      S.equipCumCells.clear();
+      S.matInputs.clear();
+      S.matCumCells.clear();
+      S.workPrevAreas.clear();
+      S.workTodayAreas.clear();
+
+      // 작업내용 4개 구간 (4열 나란히, 각 열 위 전일 / 아래 금일)
+      const workWrap = document.getElementById('work-sections-wrap');
+      const secNodes = (master.sections || []).map((sec) => {
+        const prevTa = el('textarea', {
+          readOnly: true,
+          placeholder: '직전 작업일 승계(없음)',
+          oninput: () => onWorkTextareaInput(prevTa, 7, sec, true),
+        });
+        const todayTa = el('textarea', {
+          class: 'today-ta',
+          placeholder: '금일 작업 내용 (최대 8줄)',
+          oninput: () => onWorkTextareaInput(todayTa, 8, sec, false),
+        });
+        S.workPrevAreas.set(sec, prevTa);
+        S.workTodayAreas.set(sec, todayTa);
+        return el('div', { class: 'work-sec-box' },
+          el('div', { class: 'work-sec-title', text: sec }),
+          el('div', { class: 'work-stack' },
+            el('div', { class: 'field' }, el('label', { text: '전일' }), prevTa),
+            el('div', { class: 'field' }, el('label', { text: '금일' }), todayTa)
+          )
+        );
+      });
+      workWrap.replaceChildren(...secNodes);
+
+      // 현황별 독립 카드: 공종 구간별 + 인력 + 장비 + 자재
+      const flowWrap = document.getElementById('cards-flow-wrap');
+      const cardNodes = [];
+
+      // 1) 공종 수량 qtree 최상위/중간 그룹 단위 카드 (retired 날짜별 가시성 필터 적용)
+      const qByKey = new Map((master.quantities || []).map((q) => [q.key, q]));
+      const visTree = Array.isArray(master.qtree) && master.qtree.length > 0
+        ? filterVisibleQtree(master.qtree, qByKey, master, S.log, S.computed)
+        : [];
+
+      const qCardGroups = [];
+      if (visTree.length > 0) {
+        const collectLeavesWithSub = (nodes, subPath, out) => {
+          for (const n of nodes) {
+            if (n.key) {
+              const qObj = qByKey.get(n.key);
+              if (qObj) {
+                const dispName = subPath.length > 0 ? `${subPath.join('/')} · ${qObj.label || qObj.name}` : (qObj.label || qObj.name);
+                out.push({ ...qObj, _dispName: dispName });
+              }
+            } else if (Array.isArray(n.children)) {
+              collectLeavesWithSub(n.children, [...subPath, n.label], out);
+            }
+          }
+        };
+        for (const topNode of visTree) {
+          if (topNode.key) {
+            const qObj = qByKey.get(topNode.key);
+            if (qObj) qCardGroups.push({ secKey: qObj.key, title: qObj.label || qObj.name, items: [qObj] });
+            continue;
+          }
+          const subGroups = (topNode.children || []).filter((c) => !c.key);
+          const directLeaves = (topNode.children || []).filter((c) => c.key);
+          if (subGroups.length === 0) {
+            const items = [];
+            collectLeavesWithSub(topNode.children || [], [], items);
+            if (items.length > 0) qCardGroups.push({ secKey: topNode.label, title: topNode.label, items });
+          } else {
+            if (directLeaves.length > 0) {
+              const items = [];
+              collectLeavesWithSub(directLeaves, [], items);
+              if (items.length > 0) qCardGroups.push({ secKey: `${topNode.label} (기타)`, title: `${topNode.label} (기타)`, items });
+            }
+            for (const sub of subGroups) {
+              const items = [];
+              collectLeavesWithSub(sub.children || [], [], items);
+              if (items.length > 0) qCardGroups.push({ secKey: sub.label, title: `${topNode.label} > ${sub.label}`, items });
+            }
+          }
+        }
+      } else {
+        const qGroups = new Map();
+        for (const q of (master.quantities || [])) {
+          if (!isWorklogItemVisible('quantities', q.key, master, S.log, S.computed)) continue;
+          const sec = q.section || '기타';
+          if (!qGroups.has(sec)) qGroups.set(sec, []);
+          qGroups.get(sec).push(q);
+        }
+        for (const [sec, items] of qGroups.entries()) {
+          qCardGroups.push({ secKey: sec, title: sec, items });
+        }
+      }
+
+      let qCardIdx = 0;
+      for (const grp of qCardGroups) {
+        const sec = grp.secKey;
+        const items = grp.items;
+        const cardKey = `qty:${sec}`;
+        const isCol = Boolean(S.collapsedSections[sec]);
+        cardNodes.push(createFlowCard({
+          id: `card-qty-${qCardIdx++}`,
+          cardKey,
+          title: `${grp.title} (${items.length})`,
+          collapsible: true,
+          collapsed: isCol,
+          onToggleCollapse: (nextCol) => {
+            S.collapsedSections[sec] = nextCol;
+            saveCollapsedState();
+          },
+          renderBody: (bodyEl) => renderQuantityCardBody(bodyEl, cardKey, items),
+        }));
+      }
+
+      // 2) 인력투입현황 독립 카드
+      const visCrew = (master.crew || []).filter((nm) => isWorklogItemVisible('crew', nm, master, S.log, S.computed));
+      cardNodes.push(createFlowCard({
+        id: 'sec-crew',
+        cardKey: 'crew',
+        title: `인력투입현황 (${visCrew.length})`,
+        collapsible: true,
+        collapsed: Boolean(S.collapsedSections['__crew']),
+        onToggleCollapse: (nextCol) => {
+          S.collapsedSections['__crew'] = nextCol;
+          saveCollapsedState();
+        },
+        renderBody: (bodyEl) => renderSimpleCardBody(bodyEl, 'crew', visCrew, S.crewInputs, S.crewCumCells, '직종'),
+      }));
+
+      // 3) 장비투입현황 독립 카드
+      const visEquip = (master.equip || []).filter((nm) => isWorklogItemVisible('equip', nm, master, S.log, S.computed));
+      cardNodes.push(createFlowCard({
+        id: 'sec-equip',
+        cardKey: 'equip',
+        title: `장비투입현황 (${visEquip.length})`,
+        collapsible: true,
+        collapsed: Boolean(S.collapsedSections['__equip']),
+        onToggleCollapse: (nextCol) => {
+          S.collapsedSections['__equip'] = nextCol;
+          saveCollapsedState();
+        },
+        renderBody: (bodyEl) => renderSimpleCardBody(bodyEl, 'equip', visEquip, S.equipInputs, S.equipCumCells, '장비명'),
+      }));
+
+      // 4) 자재투입현황 독립 카드
+      const matItems = (master.material || [])
+        .filter((m) => isWorklogItemVisible('material', m.name, master, S.log, S.computed))
+        .map((m) => ({ name: m.name, unit: m.unit }));
+      cardNodes.push(createFlowCard({
+        id: 'sec-material',
+        cardKey: 'material',
+        title: `자재투입현황 (${matItems.length})`,
+        collapsible: true,
+        collapsed: Boolean(S.collapsedSections['__material']),
+        onToggleCollapse: (nextCol) => {
+          S.collapsedSections['__material'] = nextCol;
+          saveCollapsedState();
+        },
+        renderBody: (bodyEl) => renderMaterialCardBody(bodyEl, 'material', matItems),
+      }));
+
+      flowWrap.replaceChildren(...cardNodes);
+      scheduleUnifyCardWidths();
+    }
+
+    function createFlowCard({ id, cardKey, title, collapsible, collapsed, onToggleCollapse, renderBody }) {
+      const bodyEl = el('div', { class: 'flow-card-body' });
+      const cardEl = el('div', {
+        id,
+        class: collapsed ? 'card flow-card collapsed' : 'card flow-card',
+        'data-card-key': cardKey,
+      });
+
+      const arrowSpan = el('span', { text: collapsed ? '▶' : '▼' });
+      const titleBtn = el('button', {
+        type: 'button',
+        class: 'card-title-btn',
+        onclick: () => {
+          if (!collapsible) return;
+          const nextCol = !cardEl.classList.contains('collapsed');
+          cardEl.classList.toggle('collapsed', nextCol);
+          arrowSpan.textContent = nextCol ? '▶' : '▼';
+          if (onToggleCollapse) onToggleCollapse(nextCol);
+          scheduleUnifyCardWidths();
+        },
+      }, arrowSpan, el('span', { text: title }));
+
+      const curPref = S.cardCols[cardKey];
+      const colSel = el('select', {
+        class: 'col-opt-select',
+        'aria-label': `${title} 열 수`,
+        onchange: () => {
+          const v = colSel.value;
+          if (v === 'auto') delete S.cardCols[cardKey];
+          else S.cardCols[cardKey] = Number(v);
+          saveColsState();
+          const allSel = document.getElementById('sel-all-cols');
+          if (allSel) allSel.value = 'individual';
+          renderBody(bodyEl);
+          scheduleUnifyCardWidths();
+        },
+      },
+        el('option', { value: 'auto', text: '자동' }),
+        el('option', { value: '1', text: '1열' }),
+        el('option', { value: '2', text: '2열' }),
+        el('option', { value: '3', text: '3열' }),
+        el('option', { value: '4', text: '4열' })
+      );
+      colSel.value = (curPref === 1 || curPref === 2 || curPref === 3 || curPref === 4) ? String(curPref) : 'auto';
+
+      const hdr = el('div', { class: 'card-header' }, titleBtn, colSel);
+      renderBody(bodyEl);
+      cardEl.append(hdr, bodyEl);
+      cardEl._rerenderBody = () => {
+        const p = S.cardCols[cardKey];
+        colSel.value = (p === 1 || p === 2 || p === 3 || p === 4) ? String(p) : 'auto';
+        renderBody(bodyEl);
+      };
+      return cardEl;
+    }
+
+    function splitVerticalCols(items, colCount) {
+      const n = Math.max(1, colCount);
+      const perCol = Math.ceil(items.length / n);
+      const cols = [];
+      for (let c = 0; c < n; c++) {
+        const slice = items.slice(c * perCol, (c + 1) * perCol);
+        if (slice.length > 0) cols.push(slice);
+      }
+      return cols;
+    }
+
+    function renderQuantityCardBody(bodyEl, cardKey, items) {
+      // 기존 입력값 스냅샷 보존 (열 수 변경 시 dirty 값 유실 방지)
+      const snap = new Map();
+      for (const q of items) {
+        const prevEntry = S.qtyInputs.get(q.key);
+        if (prevEntry) {
+          snap.set(q.key, {
+            val: prevEntry.inp.value,
+            prevVal: prevEntry.prevVal || 0,
+            invalid: prevEntry.inp.classList.contains('invalid'),
+          });
+        }
+      }
+      const cols = splitVerticalCols(items, resolveColCount(cardKey, items.length));
+      const subTables = cols.map((colItems) => {
+        const rows = colItems.map((q) => {
+          const s = snap.get(q.key);
+          const inp = el('input', {
+            type: 'text',
+            class: s && s.invalid ? 'num-inp invalid' : 'num-inp',
+            inputmode: 'decimal',
+            placeholder: '0',
+            oninput: () => onQtyInput(q, inp),
+            onkeydown: (ev) => onNumKeyDown(ev, inp),
+          });
+          if (s) inp.value = s.val;
+          const prevVal = s ? s.prevVal : 0;
+          const todayNum = s ? (Number(String(s.val).trim()) || 0) : 0;
+          const cumNum = round6(prevVal + todayNum);
+          const rateTxt = q.designQty > 0 ? `${((cumNum / q.designQty) * 100).toFixed(2)}%` : '-';
+          const prevCell = el('td', { class: 'num', text: fmtNum(prevVal) });
+          const cumCell = el('td', { class: 'num', text: fmtNum(cumNum) });
+          const rateCell = el('td', { class: 'num', text: rateTxt });
+          S.qtyInputs.set(q.key, { inp, prevCell, prevVal, q });
+          S.qtyCumCells.set(q.key, cumCell);
+          S.qtyRateCells.set(q.key, rateCell);
+          const unmapQ = new Set((S.excelUnmapped && S.excelUnmapped.quantities) || []);
+          const disp = q._dispName || q.name;
+          return el('tr', { 'data-qty-row': q.key },
+            el('td', { class: 'col-name', title: `${q.section || ''} — ${q.name}` },
+              el('span', { text: disp }),
+              unmapQ.has(q.key) ? el('span', { class: 'wl-unmapped-dot', text: '미반영', title: '엑셀 미반영' }) : null
+            ),
+            el('td', { class: 'ctr', text: q.unit || '-' }),
+            el('td', { class: 'num', text: fmtNum(q.designQty) }),
+            prevCell,
+            el('td', { class: 'inp-cell' }, inp),
+            cumCell,
+            rateCell
+          );
+        });
+        return el('table', { class: 'wl-table' },
+          el('thead', {}, el('tr', {},
+            el('th', { class: 'col-name', text: '공종명' }),
+            el('th', { text: '단위' }),
+            el('th', { text: '설계' }),
+            el('th', { text: '전누계' }),
+            el('th', { text: '금일' }),
+            el('th', { text: '누계' }),
+            el('th', { text: '누계율' })
+          )),
+          el('tbody', {}, ...rows)
+        );
+      });
+      bodyEl.replaceChildren(el('div', { class: 'table-wrap' }, el('div', { class: 'subtables-row' }, ...subTables)));
+    }
+
+    function renderSimpleCardBody(bodyEl, kind, names, inputMap, cumMap, colLabel) {
+      const snap = new Map();
+      for (const name of names) {
+        const prevEntry = inputMap.get(name);
+        if (prevEntry) {
+          snap.set(name, {
+            val: prevEntry.inp.value,
+            prevVal: prevEntry.prevVal || 0,
+            invalid: prevEntry.inp.classList.contains('invalid'),
+          });
+        }
+      }
+      const cols = splitVerticalCols(names, resolveColCount(kind, names.length));
+      const subTables = cols.map((colNames) => {
+        const rows = colNames.map((name) => {
+          const s = snap.get(name);
+          const inp = el('input', {
+            type: 'text',
+            class: s && s.invalid ? 'num-inp invalid' : 'num-inp',
+            inputmode: 'decimal',
+            placeholder: '0',
+            oninput: () => onSimpleInput(kind, name, inp),
+            onkeydown: (ev) => onNumKeyDown(ev, inp),
+          });
+          if (s) inp.value = s.val;
+          const prevVal = s ? s.prevVal : 0;
+          const todayNum = s ? (Number(String(s.val).trim()) || 0) : 0;
+          const prevCell = el('td', { class: 'num', text: fmtNum(prevVal) });
+          const cumCell = el('td', { class: 'num', text: fmtNum(round6(prevVal + todayNum)) });
+          inputMap.set(name, { inp, prevCell, prevVal });
+          cumMap.set(name, cumCell);
+          const unmapSet = new Set((S.excelUnmapped && S.excelUnmapped[kind]) || []);
+          return el('tr', {},
+            el('td', { class: 'col-name', title: name },
+              el('span', { text: name }),
+              unmapSet.has(name) ? el('span', { class: 'wl-unmapped-dot', text: '미반영', title: '엑셀 미반영' }) : null
+            ),
+            prevCell,
+            el('td', { class: 'inp-cell' }, inp),
+            cumCell
+          );
+        });
+        return el('table', { class: 'wl-table' },
+          el('thead', {}, el('tr', {},
+            el('th', { class: 'col-name', text: colLabel }),
+            el('th', { text: '전일까지' }),
+            el('th', { text: '금일' }),
+            el('th', { text: '누계' })
+          )),
+          el('tbody', {}, ...rows)
+        );
+      });
+      const totPrev = el('span', { id: `tot-${kind}-prev`, text: '0' });
+      const totToday = el('span', { id: `tot-${kind}-today`, text: '0' });
+      const totCum = el('span', { id: `tot-${kind}-cum`, text: '0' });
+      const totalBar = el('div', { class: 'card-total-bar' },
+        el('span', { text: '계' }),
+        el('span', {}, '전일까지 ', totPrev),
+        el('span', {}, '금일 ', totToday),
+        el('span', {}, '누계 ', totCum)
+      );
+      bodyEl.replaceChildren(
+        el('div', { class: 'table-wrap' }, el('div', { class: 'subtables-row' }, ...subTables)),
+        totalBar
+      );
+      updateSimpleTotals(kind);
+    }
+
+    function renderMaterialCardBody(bodyEl, cardKey, items) {
+      const snap = new Map();
+      for (const m of items) {
+        const prevEntry = S.matInputs.get(m.name);
+        if (prevEntry) {
+          snap.set(m.name, {
+            val: prevEntry.inp.value,
+            prevVal: prevEntry.prevVal || 0,
+            invalid: prevEntry.inp.classList.contains('invalid'),
+          });
+        }
+      }
+      const cols = splitVerticalCols(items, resolveColCount(cardKey, items.length));
+      const subTables = cols.map((colItems) => {
+        const rows = colItems.map((m) => {
+          const s = snap.get(m.name);
+          const inp = el('input', {
+            type: 'text',
+            class: s && s.invalid ? 'num-inp invalid' : 'num-inp',
+            inputmode: 'decimal',
+            placeholder: '0',
+            oninput: () => onMatInput(m.name, inp),
+            onkeydown: (ev) => onNumKeyDown(ev, inp),
+          });
+          if (s) inp.value = s.val;
+          const prevVal = s ? s.prevVal : 0;
+          const todayNum = s ? (Number(String(s.val).trim()) || 0) : 0;
+          const prevCell = el('td', { class: 'num', text: fmtNum(prevVal) });
+          const cumCell = el('td', { class: 'num', text: fmtNum(round6(prevVal + todayNum)) });
+          S.matInputs.set(m.name, { inp, prevCell, prevVal });
+          S.matCumCells.set(m.name, cumCell);
+          const unmapM = new Set((S.excelUnmapped && S.excelUnmapped.material) || []);
+          return el('tr', {},
+            el('td', { class: 'col-name', title: m.name },
+              el('span', { text: m.name }),
+              unmapM.has(m.name) ? el('span', { class: 'wl-unmapped-dot', text: '미반영', title: '엑셀 미반영' }) : null
+            ),
+            el('td', { class: 'ctr', text: m.unit || '-' }),
+            prevCell,
+            el('td', { class: 'inp-cell' }, inp),
+            cumCell
+          );
+        });
+        return el('table', { class: 'wl-table' },
+          el('thead', {}, el('tr', {},
+            el('th', { class: 'col-name', text: '자재명' }),
+            el('th', { text: '단위' }),
+            el('th', { text: '전일누계' }),
+            el('th', { text: '금일' }),
+            el('th', { text: '누계' })
+          )),
+          el('tbody', {}, ...rows)
+        );
+      });
+      bodyEl.replaceChildren(el('div', { class: 'table-wrap' }, el('div', { class: 'subtables-row' }, ...subTables)));
+    }
+
+    function parseInputNum(inp) {
+      const raw = String(inp.value || '').trim();
+      if (!raw) {
+        inp.classList.remove('invalid');
+        return 0;
+      }
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n < 0) {
+        inp.classList.add('invalid');
+        return Number.isFinite(n) ? n : 0;
+      }
+      inp.classList.remove('invalid');
+      return round6(n);
+    }
+
+    function onQtyInput(q, inp) {
+      setDirty(true);
+      const val = parseInputNum(inp);
+      const entry = S.qtyInputs.get(q.key);
+      const prevCum = Number(entry.prevVal || 0);
+      const cum = round6(prevCum + val);
+      S.qtyCumCells.get(q.key).textContent = fmtNum(cum);
+      const rate = q.designQty > 0 ? (cum / q.designQty) * 100 : 0;
+      S.qtyRateCells.get(q.key).textContent = q.designQty > 0 ? `${rate.toFixed(2)}%` : '-';
+      scheduleUnifyCardWidths();
+    }
+
+    function onSimpleInput(kind, name, inp) {
+      setDirty(true);
+      const val = parseInputNum(inp);
+      const map = kind === 'crew' ? S.crewInputs : S.equipInputs;
+      const cumMap = kind === 'crew' ? S.crewCumCells : S.equipCumCells;
+      const entry = map.get(name);
+      const prev = Number(entry.prevVal || 0);
+      cumMap.get(name).textContent = fmtNum(round6(prev + val));
+      updateSimpleTotals(kind);
+      scheduleUnifyCardWidths();
+    }
+
+    function updateSimpleTotals(kind) {
+      const elPrev = document.getElementById(`tot-${kind}-prev`);
+      const elToday = document.getElementById(`tot-${kind}-today`);
+      const elCum = document.getElementById(`tot-${kind}-cum`);
+      if (!elPrev || !elToday || !elCum) return;
+      const map = kind === 'crew' ? S.crewInputs : S.equipInputs;
+      let pSum = 0;
+      let tSum = 0;
+      for (const entry of map.values()) {
+        pSum = round6(pSum + Number(entry.prevVal || 0));
+        tSum = round6(tSum + parseInputNum(entry.inp));
+      }
+      elPrev.textContent = fmtNum(pSum);
+      elToday.textContent = fmtNum(tSum);
+      elCum.textContent = fmtNum(round6(pSum + tSum));
+    }
+
+    function onMatInput(name, inp) {
+      setDirty(true);
+      const val = parseInputNum(inp);
+      const entry = S.matInputs.get(name);
+      const prevCum = Number(entry.prevVal || 0);
+      S.matCumCells.get(name).textContent = fmtNum(round6(prevCum + val));
+      scheduleUnifyCardWidths();
+    }
+
+    function onWorkTextareaInput(ta, maxLines, sec, isPrev) {
+      setDirty(true);
+      const lines = ta.value === '' ? [] : ta.value.split(/\r?\n/);
+      const tooMany = lines.length > maxLines;
+      const tooLong = lines.some((l) => l.length > 200);
+      ta.classList.toggle('invalid', tooMany || tooLong);
+      if (tooMany) toast(`${sec} ${isPrev ? '전일' : '금일'} 작업은 최대 ${maxLines}줄까지 입력할 수 있습니다.`, 'warn');
+    }
+
+    function onNumKeyDown(ev, curInp) {
+      if (ev.key !== 'Enter' && ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;
+      ev.preventDefault();
+      const all = Array.from(document.querySelectorAll('#main-content input.num-inp')).filter((elNode) => {
+        return elNode.offsetParent !== null; // 접힌 구간(숨은 요소) 건너뛰기
+      });
+      const idx = all.indexOf(curInp);
+      if (idx < 0) return;
+      const nextIdx = ev.key === 'ArrowUp' ? idx - 1 : idx + 1;
+      if (nextIdx >= 0 && nextIdx < all.length) {
+        all[nextIdx].focus();
+        all[nextIdx].select();
+      }
+    }
+
+    function updateProgressPreview() {
+      const mp = parseInputNum(document.getElementById('inp-month-plan'));
+      const ma = parseInputNum(document.getElementById('inp-month-actual'));
+      const cp = parseInputNum(document.getElementById('inp-cum-plan'));
+      const ca = parseInputNum(document.getElementById('inp-cum-actual'));
+      document.getElementById('out-month-ratio').value = mp > 0 ? `${((ma / mp) * 100).toFixed(2)}%` : '-';
+      document.getElementById('out-cum-ratio').value = cp > 0 ? `${((ca / cp) * 100).toFixed(2)}%` : '-';
+    }
+
+    function applyDataToFormView() {
+      if (!S.formLoaded) return;
+      const lg = S.log || {};
+      const pr = lg.progress || {};
+      const comp = S.computed || {};
+      const master = S.master || {};
+      const lblProj = document.getElementById('lbl-form-project');
+      if (lblProj) lblProj.textContent = `공사명: ${master.projectName || '(미설정)'}`;
+
+      const setDisp = (mk, txt) => {
+        const elNode = S.formEls.displays.get(mk);
+        if (elNode) elNode.textContent = txt;
+      };
+      setDisp('scalar:projectName', master.projectName || '');
+      setDisp('scalar:date', S.date || '');
+
+      const scalarMap = {
+        weather: lg.weather || '',
+        tempMin: lg.tempMin ?? '',
+        tempMax: lg.tempMax ?? '',
+        rain: lg.rain ?? '',
+        monthPlan: pr.monthPlan ?? '',
+        monthActual: pr.monthActual ?? '',
+        cumPlan: pr.cumPlan ?? '',
+        cumActual: pr.cumActual ?? '',
+        signLeft: (master.signLeft ?? ''),
+        signRight: (master.signRight ?? ''),
+      };
+      for (const [k, v] of Object.entries(scalarMap)) {
+        const inp = S.formEls.inputs.get(`scalar:${k}`);
+        if (inp) {
+          inp.value = v === null || v === undefined ? '' : String(v);
+          inp.classList.remove('invalid');
+        }
+      }
+      updateFormProgressCalc();
+
+      const prevSrc = comp.workPrev || {};
+      const todaySrc = lg.workToday || {};
+      for (const sec of (master.sections || [])) {
+        const pArr = prevSrc[sec] || [];
+        const tArr = todaySrc[sec] || [];
+        for (let i = 0; i < 7; i++) {
+          const inp = S.formEls.inputs.get(`workPrev:${sec}:${i}`);
+          if (inp) {
+            inp.value = pArr[i] || '';
+            inp.readOnly = !S.prevOverrideMode;
+            inp.classList.toggle('ro', !S.prevOverrideMode);
+            inp.classList.remove('invalid');
+          }
+        }
+        for (let i = 0; i < 8; i++) {
+          const inp = S.formEls.inputs.get(`workToday:${sec}:${i}`);
+          if (inp) {
+            inp.value = tArr[i] || '';
+            inp.classList.remove('invalid');
+          }
+        }
+      }
+
+      const compQ = comp.quantities || {};
+      for (const q of (master.quantities || [])) {
+        const cq = compQ[q.key] || { prevCum: 0, today: 0, cum: 0, rate: 0 };
+        const prevEl = S.formEls.displays.get(`prev:quantities:${q.key}`);
+        if (prevEl) {
+          prevEl.dataset.numVal = String(cq.prevCum || 0);
+          prevEl.textContent = fmtNum(cq.prevCum || 0);
+        }
+        const inp = S.formEls.inputs.get(`today:quantities:${q.key}`);
+        if (inp) {
+          inp.value = cq.today ? String(cq.today) : '';
+          inp.classList.remove('invalid');
+        }
+        const cumEl = S.formEls.displays.get(`cum:quantities:${q.key}`);
+        if (cumEl) {
+          cumEl.dataset.numVal = String(cq.cum || 0);
+          cumEl.textContent = fmtNum(cq.cum || 0);
+        }
+        const rateEl = S.formEls.displays.get(`rate:quantities:${q.key}`);
+        if (rateEl) rateEl.textContent = fmtRatePct(cq.rate || 0, Number(q.designQty || 0));
+        const dsgEl = S.formEls.displays.get(`design:quantities:${q.key}`);
+        if (dsgEl) dsgEl.textContent = fmtNum(q.designQty || 0);
+      }
+
+      const bindSimple = (kind, list, compMap) => {
+        for (const item of list) {
+          const name = item.name || item;
+          const c = compMap[name] || { prev: 0, prevCum: 0, today: 0, cum: 0 };
+          const prevVal = (kind === 'material') ? (c.prevCum ?? c.prev ?? 0) : (c.prev ?? 0);
+          const prevEl = S.formEls.displays.get(`prev:${kind}:${name}`);
+          if (prevEl) {
+            prevEl.dataset.numVal = String(prevVal || 0);
+            prevEl.textContent = fmtNum(prevVal || 0);
+          }
+          const inp = S.formEls.inputs.get(`today:${kind}:${name}`);
+          if (inp) {
+            inp.value = c.today ? String(c.today) : '';
+            inp.classList.remove('invalid');
+          }
+          const cumEl = S.formEls.displays.get(`cum:${kind}:${name}`);
+          if (cumEl) {
+            cumEl.dataset.numVal = String(c.cum || 0);
+            cumEl.textContent = fmtNum(c.cum || 0);
+          }
+        }
+        if (kind === 'crew' || kind === 'equip') updateFormSums(kind);
+      };
+      bindSimple('crew', master.crew || [], comp.crew || {});
+      bindSimple('equip', master.equip || [], comp.equip || {});
+      bindSimple('material', master.material || [], comp.material || {});
+    }
+
+    function countAdjustItems(adj) {
+      if (!adj || !adj.prevAdjust || typeof adj.prevAdjust !== 'object') return 0;
+      let cnt = 0;
+      for (const m of Object.values(adj.prevAdjust)) {
+        if (m && typeof m === 'object') cnt += Object.keys(m).length;
+      }
+      return cnt;
+    }
+
+    function renderAdjustBadge() {
+      const btn = document.getElementById('badge-adjust');
+      const pop = document.getElementById('adjust-popover');
+      if (!btn || !pop) return;
+      pop.style.display = 'none';
+      const cnt = countAdjustItems(S.adjust);
+      if (cnt <= 0) {
+        btn.style.display = 'none';
+        return;
+      }
+      btn.textContent = `누계 보정 ${cnt}건`;
+      btn.style.display = '';
+    }
+
+    function toggleAdjustPopover() {
+      const btn = document.getElementById('badge-adjust');
+      const pop = document.getElementById('adjust-popover');
+      if (!btn || !pop) return;
+      if (pop.style.display !== 'none') {
+        pop.style.display = 'none';
+        return;
+      }
+      const adj = S.adjust && S.adjust.prevAdjust;
+      if (!adj) return;
+      const qLabelMap = new Map(((S.master && S.master.quantities) || []).map((q) => [q.key, q.label || q.name || q.key]));
+      const kindNames = { quantities: '수량', crew: '인력', equip: '장비', material: '자재' };
+      const items = [];
+      for (const [knd, map] of Object.entries(adj)) {
+        if (!map || typeof map !== 'object') continue;
+        for (const [k, delta] of Object.entries(map)) {
+          const nm = knd === 'quantities' ? (qLabelMap.get(k) || k) : k;
+          const dVal = Number(delta || 0);
+          const signTxt = dVal >= 0 ? `+${dVal}` : String(dVal);
+          items.push(`[${kindNames[knd] || knd}] ${nm}: ${signTxt}`);
+        }
+      }
+      document.getElementById('adjust-popover-note').textContent = (S.adjust && S.adjust.note) || '원본 누계 일치 보정';
+      document.getElementById('adjust-popover-list').replaceChildren(...items.map((t) => el('li', { text: t })));
+      const rect = btn.getBoundingClientRect();
+      pop.style.top = `${Math.min(window.innerHeight - 160, rect.bottom + 6)}px`;
+      pop.style.left = `${Math.max(12, Math.min(window.innerWidth - 432, rect.left))}px`;
+      pop.style.display = 'block';
+    }
+
+    function getWeatherMode() {
+      try {
+        const m = localStorage.getItem('wl_weather_mode');
+        if (m === 'auto' || m === 'import' || m === 'manual') return m;
+      } catch { }
+      return 'manual';
+    }
+
+    function setWeatherMode(mode) {
+      const valid = (mode === 'auto' || mode === 'import') ? mode : 'manual';
+      try { localStorage.setItem('wl_weather_mode', valid); } catch { }
+      syncWeatherModeUI();
+    }
+
+    function syncWeatherModeUI() {
+      const mode = getWeatherMode();
+      const s1 = document.getElementById('sel-weather-mode');
+      const s2 = document.getElementById('sel-form-weather-mode');
+      const b1 = document.getElementById('btn-weather-import');
+      const b2 = document.getElementById('btn-form-weather-import');
+      if (s1) s1.value = mode;
+      if (s2) s2.value = mode;
+      if (b1) b1.style.display = mode === 'import' ? '' : 'none';
+      if (b2) b2.style.display = mode === 'import' ? '' : 'none';
+    }
+
+    function readCurrentWeatherValues() {
+      if (effectiveViewMode() === 'form' && S.formLoaded) {
+        const g = (k) => {
+          const inp = S.formEls.inputs.get(k);
+          return inp ? String(inp.value ?? '').trim() : '';
+        };
+        return {
+          weather: g('scalar:weather'),
+          tempMin: g('scalar:tempMin'),
+          tempMax: g('scalar:tempMax'),
+          rain: g('scalar:rain'),
+        };
+      }
+      return {
+        weather: String((document.getElementById('inp-weather') && document.getElementById('inp-weather').value) ?? '').trim(),
+        tempMin: String((document.getElementById('inp-temp-min') && document.getElementById('inp-temp-min').value) ?? '').trim(),
+        tempMax: String((document.getElementById('inp-temp-max') && document.getElementById('inp-temp-max').value) ?? '').trim(),
+        rain: String((document.getElementById('inp-rain') && document.getElementById('inp-rain').value) ?? '').trim(),
+      };
+    }
+
+    function areWeatherFieldsEmpty() {
+      const v = readCurrentWeatherValues();
+      return v.weather === '' && v.tempMin === '' && v.tempMax === '' && v.rain === '';
+    }
+
+    function fillWeatherFields(w) {
+      const vals = {
+        weather: String(w.weather || ''),
+        tempMin: (w.tempMin !== undefined && w.tempMin !== null) ? String(w.tempMin) : '',
+        tempMax: (w.tempMax !== undefined && w.tempMax !== null) ? String(w.tempMax) : '',
+        rain: (w.rain !== undefined && w.rain !== null) ? String(w.rain) : '',
+      };
+      const pairs = [
+        ['inp-weather', 'scalar:weather', vals.weather],
+        ['inp-temp-min', 'scalar:tempMin', vals.tempMin],
+        ['inp-temp-max', 'scalar:tempMax', vals.tempMax],
+        ['inp-rain', 'scalar:rain', vals.rain],
+      ];
+      for (const [cardId, formKey, val] of pairs) {
+        const cardInp = document.getElementById(cardId);
+        if (cardInp) cardInp.value = val;
+        const formInp = S.formEls.inputs.get(formKey);
+        if (formInp) formInp.value = val;
+      }
+      setDirty(true);
+    }
+
+    async function fetchAndApplyWorklogWeather(targetDate, isAuto) {
+      if (!S.isOffice || !targetDate) return;
+      if (!isAuto && !areWeatherFieldsEmpty()) {
+        if (!confirm('이미 입력된 날씨 정보가 있습니다. 서버 날씨로 덮어쓰시겠습니까?')) return;
+      }
+      const seq = (S.weatherReqSeq = (S.weatherReqSeq || 0) + 1);
+      try {
+        const res = await apiFetch(`/api/worklog/weather?date=${encodeURIComponent(targetDate)}`);
+        const d = await res.json().catch(() => null);
+        if (seq !== S.weatherReqSeq || S.date !== targetDate) return;
+        if (!res.ok || !d || !d.ok) {
+          const reason = d && d.reason;
+          const msg = reason === 'no-place'
+            ? '날씨 위치가 설정되지 않았습니다(대시보드 설정 확인).'
+            : reason === 'bad-date'
+              ? '날짜 형식이 올바르지 않습니다.'
+              : '날씨 정보를 가져오지 못했습니다(오프라인).';
+          toast(msg, 'warn');
+          return;
+        }
+        if (isAuto && !areWeatherFieldsEmpty()) return;
+        fillWeatherFields(d);
+        if (!isAuto) {
+          const srcTxt = d.source === 'dashboard' ? '대시보드' : d.source === 'archive' ? '과거 기록' : '예보';
+          toast(`날씨(${srcTxt})를 가져왔습니다.`, 'ok');
+        }
+      } catch {
+        if (seq === S.weatherReqSeq && S.date === targetDate) {
+          toast('날씨 정보를 가져오지 못했습니다(오프라인).', 'warn');
+        }
+      }
+    }
+
+    function applyDataToForm(data) {
+      S.date = data.log.date;
+      S.exists = Boolean(data.exists);
+      S.adjust = data.adjust || (data.log && data.log.prevAdjust ? { prevAdjust: data.log.prevAdjust, note: data.log.prevAdjustNote || '' } : null);
+      S.log = data.log;
+      S.computed = data.computed;
+      S.excelSync = data.excelSync;
+      if (data.master) S.master = data.master;
+      buildTablesOnce(S.master);
+      if (S.formLoaded) buildDynamicFormBody(S.master, S.log, S.computed);
+      renderAdjustBadge();
+
+      document.getElementById('inp-date').value = S.date;
+      const exBadge = document.getElementById('badge-doc-exists');
+      exBadge.textContent = S.exists ? '작성됨' : '미작성(초안)';
+      exBadge.className = S.exists ? 'badge ok' : 'badge sub';
+      document.getElementById('btn-delete').disabled = !S.exists;
+
+      document.getElementById('lbl-project-name').textContent = `공사명: ${(data.master && data.master.projectName) || '(미설정)'}`;
+      renderExcelSyncBadge(S.excelSync);
+
+      const lg = S.log || {};
+      document.getElementById('inp-weather').value = lg.weather || '';
+      document.getElementById('inp-temp-min').value = lg.tempMin ?? '';
+      document.getElementById('inp-temp-max').value = lg.tempMax ?? '';
+      document.getElementById('inp-rain').value = lg.rain ?? '';
+      syncWeatherModeUI();
+      if (getWeatherMode() === 'auto' && S.isOffice && areWeatherFieldsEmpty()) {
+        fetchAndApplyWorklogWeather(S.date, true);
+      }
+      const pr = lg.progress || {};
+      document.getElementById('inp-month-plan').value = pr.monthPlan ?? '';
+      document.getElementById('inp-month-actual').value = pr.monthActual ?? '';
+      document.getElementById('inp-cum-plan').value = pr.cumPlan ?? '';
+      document.getElementById('inp-cum-actual').value = pr.cumActual ?? '';
+      updateProgressPreview();
+
+      // 전일 승계 / 수정 모드
+      const hasOverride = Boolean(lg.workPrevOverride && typeof lg.workPrevOverride === 'object');
+      S.prevOverrideMode = hasOverride;
+      document.getElementById('chk-prev-override').checked = hasOverride;
+      document.getElementById('btn-prev-revert').style.display = hasOverride ? '' : 'none';
+      const chkFormPrev = document.getElementById('chk-form-prev-override');
+      const btnFormRevert = document.getElementById('btn-form-prev-revert');
+      if (chkFormPrev) chkFormPrev.checked = hasOverride;
+      if (btnFormRevert) btnFormRevert.style.display = hasOverride ? '' : 'none';
+
+      const prevSrc = (S.computed && S.computed.workPrev) || {};
+      const todaySrc = lg.workToday || {};
+      for (const sec of (S.master.sections || [])) {
+        const pTa = S.workPrevAreas.get(sec);
+        const tTa = S.workTodayAreas.get(sec);
+        if (pTa) {
+          pTa.value = (prevSrc[sec] || []).join('\n');
+          pTa.readOnly = !hasOverride;
+          pTa.classList.remove('invalid');
+        }
+        if (tTa) {
+          tTa.value = (todaySrc[sec] || []).join('\n');
+          tTa.classList.remove('invalid');
+        }
+      }
+
+      // 공종 수량
+      const compQ = (S.computed && S.computed.quantities) || {};
+      for (const [key, entry] of S.qtyInputs.entries()) {
+        const cq = compQ[key] || { prevCum: 0, today: 0, cum: 0, rate: 0 };
+        entry.prevVal = cq.prevCum;
+        entry.prevCell.textContent = fmtNum(cq.prevCum);
+        entry.inp.value = cq.today ? String(cq.today) : '';
+        entry.inp.classList.remove('invalid');
+        S.qtyCumCells.get(key).textContent = fmtNum(cq.cum);
+        S.qtyRateCells.get(key).textContent = entry.q.designQty > 0 ? `${(cq.rate * 100).toFixed(2)}%` : '-';
+      }
+
+      // 인력
+      const compC = (S.computed && S.computed.crew) || {};
+      for (const [name, entry] of S.crewInputs.entries()) {
+        const cc = compC[name] || { prev: 0, today: 0, cum: 0 };
+        entry.prevVal = cc.prev;
+        entry.prevCell.textContent = fmtNum(cc.prev);
+        entry.inp.value = cc.today ? String(cc.today) : '';
+        entry.inp.classList.remove('invalid');
+        S.crewCumCells.get(name).textContent = fmtNum(cc.cum);
+      }
+      updateSimpleTotals('crew');
+
+      // 장비
+      const compE = (S.computed && S.computed.equip) || {};
+      for (const [name, entry] of S.equipInputs.entries()) {
+        const ce = compE[name] || { prev: 0, today: 0, cum: 0 };
+        entry.prevVal = ce.prev;
+        entry.prevCell.textContent = fmtNum(ce.prev);
+        entry.inp.value = ce.today ? String(ce.today) : '';
+        entry.inp.classList.remove('invalid');
+        S.equipCumCells.get(name).textContent = fmtNum(ce.cum);
+      }
+      updateSimpleTotals('equip');
+
+      // 자재
+      const compM = (S.computed && S.computed.material) || {};
+      for (const [name, entry] of S.matInputs.entries()) {
+        const cm = compM[name] || { prevCum: 0, today: 0, cum: 0 };
+        entry.prevVal = cm.prevCum;
+        entry.prevCell.textContent = fmtNum(cm.prevCum);
+        entry.inp.value = cm.today ? String(cm.today) : '';
+        entry.inp.classList.remove('invalid');
+        S.matCumCells.get(name).textContent = fmtNum(cm.cum);
+      }
+
+      applyDataToFormView();
+      scheduleUnifyCardWidths();
+      setDirty(false);
+    }
+
+    async function loadDate(dateStr, force = false) {
+      if (!force && S.dirty) {
+        if (!confirm('저장하지 않은 변경사항이 있습니다. 계속 이동하시겠습니까?')) {
+          document.getElementById('inp-date').value = S.date;
+          return;
+        }
+      }
+      if (S.saving) return;
+      const mySeq = ++S.loadSeq;
+      const res = await apiFetch(`/api/worklog/logs/${encodeURIComponent(dateStr)}`);
+      if (mySeq !== S.loadSeq) return; // 경합 시 오래된 응답 무시
+      if (res.status === 401) {
+        openLoginModal();
+        return;
+      }
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        toast(data.error || '작업일지 조회 실패', 'err');
+        return;
+      }
+      S.master = data.master;
+      if (data.excelUnmapped) S.excelUnmapped = data.excelUnmapped;
+      applyDataToForm(data);
+    }
+
+    function collectPayloadFromForm() {
+      if (effectiveViewMode() === 'form' && S.formLoaded) {
+        const formNumOrNull = (mk) => {
+          const inp = S.formEls.inputs.get(mk);
+          if (!inp) return null;
+          const v = String(inp.value || '').trim();
+          return v === '' ? null : Number(v);
+        };
+        const formStr = (mk) => {
+          const inp = S.formEls.inputs.get(mk);
+          return inp ? String(inp.value || '').trim() : '';
+        };
+        const trimTrailingEmpty = (arr) => {
+          const out = arr.slice();
+          while (out.length > 0 && out[out.length - 1] === '') out.pop();
+          return out;
+        };
+        const workToday = {};
+        let workPrevOverride = S.prevOverrideMode ? {} : null;
+        for (const sec of (S.master.sections || [])) {
+          const tLines = [];
+          for (let i = 0; i < 8; i++) {
+            const inp = S.formEls.inputs.get(`workToday:${sec}:${i}`);
+            tLines.push(inp ? String(inp.value || '') : '');
+          }
+          workToday[sec] = trimTrailingEmpty(tLines);
+          if (S.prevOverrideMode) {
+            const pLines = [];
+            for (let i = 0; i < 7; i++) {
+              const inp = S.formEls.inputs.get(`workPrev:${sec}:${i}`);
+              pLines.push(inp ? String(inp.value || '') : '');
+            }
+            workPrevOverride[sec] = trimTrailingEmpty(pLines);
+          }
+        }
+        const readKindMap = (kind) => {
+          const out = {};
+          const prefix = `today:${kind}:`;
+          for (const [mk, inp] of S.formEls.inputs.entries()) {
+            if (!mk.startsWith(prefix)) continue;
+            const key = mk.slice(prefix.length);
+            const v = parseInputNum(inp);
+            if (v !== 0) out[key] = v;
+          }
+          return out;
+        };
+        return {
+          weather: formStr('scalar:weather'),
+          tempMin: formNumOrNull('scalar:tempMin'),
+          tempMax: formNumOrNull('scalar:tempMax'),
+          rain: formNumOrNull('scalar:rain'),
+          progress: {
+            monthPlan: formNumOrNull('scalar:monthPlan'),
+            monthActual: formNumOrNull('scalar:monthActual'),
+            cumPlan: formNumOrNull('scalar:cumPlan'),
+            cumActual: formNumOrNull('scalar:cumActual'),
+          },
+          workToday,
+          workPrevOverride,
+          quantities: readKindMap('quantities'),
+          crew: readKindMap('crew'),
+          equip: readKindMap('equip'),
+          material: readKindMap('material'),
+        };
+      }
+      const numOrNull = (id) => {
+        const v = String(document.getElementById(id).value || '').trim();
+        return v === '' ? null : Number(v);
+      };
+      const workToday = {};
+      let workPrevOverride = S.prevOverrideMode ? {} : null;
+      for (const sec of (S.master.sections || [])) {
+        const tVal = S.workTodayAreas.get(sec).value;
+        workToday[sec] = tVal === '' ? [] : tVal.split(/\r?\n/);
+        if (S.prevOverrideMode) {
+          const pVal = S.workPrevAreas.get(sec).value;
+          workPrevOverride[sec] = pVal === '' ? [] : pVal.split(/\r?\n/);
+        }
+      }
+      const quantities = {};
+      for (const [k, entry] of S.qtyInputs.entries()) {
+        const v = parseInputNum(entry.inp);
+        if (v !== 0) quantities[k] = v;
+      }
+      const crew = {};
+      for (const [k, entry] of S.crewInputs.entries()) {
+        const v = parseInputNum(entry.inp);
+        if (v !== 0) crew[k] = v;
+      }
+      const equip = {};
+      for (const [k, entry] of S.equipInputs.entries()) {
+        const v = parseInputNum(entry.inp);
+        if (v !== 0) equip[k] = v;
+      }
+      const material = {};
+      for (const [k, entry] of S.matInputs.entries()) {
+        const v = parseInputNum(entry.inp);
+        if (v !== 0) material[k] = v;
+      }
+      return {
+        weather: document.getElementById('inp-weather').value.trim(),
+        tempMin: numOrNull('inp-temp-min'),
+        tempMax: numOrNull('inp-temp-max'),
+        rain: numOrNull('inp-rain'),
+        progress: {
+          monthPlan: numOrNull('inp-month-plan'),
+          monthActual: numOrNull('inp-month-actual'),
+          cumPlan: numOrNull('inp-cum-plan'),
+          cumActual: numOrNull('inp-cum-actual'),
+        },
+        workToday,
+        workPrevOverride,
+        quantities,
+        crew,
+        equip,
+        material,
+      };
+    }
+
+    async function saveCurrentLog() {
+      if (S.saving || !S.master || !S.date) return false;
+      S.saving = true;
+      setDirty(S.dirty);
+      document.getElementById('btn-save').disabled = true;
+      document.getElementById('btn-prev-day').disabled = true;
+      document.getElementById('btn-next-day').disabled = true;
+      try {
+        const payload = collectPayloadFromForm();
+        const res = await apiFetch(`/api/worklog/logs/${encodeURIComponent(S.date)}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          document.getElementById('badge-save-status').textContent = '저장 실패';
+          document.getElementById('badge-save-status').className = 'badge danger';
+          toast(data.error || '저장에 실패했습니다.', 'err');
+          return false;
+        }
+        if (Array.isArray(data.warnings) && data.warnings.length > 0) {
+          toast(`저장 경고: ${data.warnings[0]}`, 'warn');
+        } else {
+          toast(`${S.date} 작업일지가 저장되었습니다.`, 'ok');
+        }
+        S.saving = false;
+        // 저장 후 서버 GET 재조회로 computed 확정
+        await loadDate(S.date, true);
+        return true;
+      } catch (e) {
+        toast('저장 중 오류가 발생했습니다.', 'err');
+        return false;
+      } finally {
+        S.saving = false;
+        document.getElementById('btn-save').disabled = false;
+        document.getElementById('btn-prev-day').disabled = false;
+        document.getElementById('btn-next-day').disabled = false;
+      }
+    }
+
+    async function downloadExcel(url, fallbackName) {
+      const res = await apiFetch(url);
+      if (!res.ok) {
+        let msg = `다운로드 실패 (${res.status})`;
+        try {
+          const d = await res.json();
+          if (d && d.error) msg = d.error;
+        } catch { }
+        toast(msg, res.status === 501 ? 'warn' : 'err');
+        return;
+      }
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = el('a', { href: objUrl, download: fallbackName });
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(objUrl), 3000);
+    }
+
+    async function printCurrentLog() {
+      if (S.dirty) {
+        if (confirm('저장하지 않은 변경사항이 있습니다. 먼저 저장하고 인쇄하시겠습니까?')) {
+          const ok = await saveCurrentLog();
+          if (!ok) return;
+        }
+      }
+      const res = await apiFetch(`/api/worklog/logs/${encodeURIComponent(S.date)}/print`);
+      if (!res.ok) {
+        let msg = `인쇄 준비 실패 (${res.status})`;
+        try {
+          const d = await res.json();
+          if (d && d.error) msg = d.error;
+        } catch { }
+        toast(msg, res.status === 501 ? 'warn' : 'err');
+        return;
+      }
+      const htmlText = await res.text();
+      const blobUrl = URL.createObjectURL(new Blob([htmlText], { type: 'text/html; charset=utf-8' }));
+      const iframe = document.getElementById('print-iframe');
+      iframe.onload = () => {
+        try {
+          iframe.contentWindow.focus();
+          iframe.contentWindow.print();
+        } catch { }
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+      };
+      iframe.src = blobUrl;
+    }
+
+    // 마스터 모달
+    function openMasterModal() {
+      if (!S.isAdmin || !S.master) return;
+      S.masterDraft = JSON.parse(JSON.stringify(S.master));
+      S.masterDirtyOps = false;
+      S.masterInlineAdd = null;
+      document.getElementById('m-project-name').value = S.masterDraft.projectName || '';
+      document.getElementById('m-sign-left').value = S.masterDraft.signLeft || '';
+      document.getElementById('m-sign-right').value = S.masterDraft.signRight || '';
+      S.importData = null;
+      S.importIsHistory = false;
+      document.getElementById('inp-import-json').value = '';
+      document.getElementById('import-preview').textContent = '추출된 JSON 파일을 선택하면 날짜·항목 수 요약이 표시됩니다.';
+      document.getElementById('import-warn-details').style.display = 'none';
+      document.getElementById('import-history-details').style.display = 'none';
+      document.getElementById('import-align-wrap').style.display = 'none';
+      document.getElementById('chk-import-align').checked = true;
+      document.getElementById('btn-import-dryrun').style.display = 'none';
+      const applyBtn = document.getElementById('btn-import-apply');
+      applyBtn.disabled = true;
+      applyBtn.textContent = '가져오기 적용';
+      switchMasterTab('qty');
+      document.getElementById('master-modal').classList.add('open');
+      apiFetch('/api/worklog/master').then(async (res) => {
+        if (!res.ok) return;
+        const out = await res.json().catch(() => null);
+        if (out && out.excelUnmapped) {
+          S.excelUnmapped = out.excelUnmapped;
+          if (document.getElementById('master-modal').classList.contains('open')) {
+            renderMasterTable();
+          }
+        }
+      }).catch(() => { });
+    }
+
+    async function closeMasterModal() {
+      document.getElementById('master-modal').classList.remove('open');
+      if (S.masterDirtyOps) {
+        S.masterDirtyOps = false;
+        const wasDirty = S.dirty;
+        const draftPayload = S.master && S.log ? collectPayloadFromForm() : null;
+        if (draftPayload && S.log) {
+          Object.assign(S.log, draftPayload);
+          if (S.computed) {
+            for (const q of (S.master.quantities || [])) {
+              const v = Number((draftPayload.quantities && draftPayload.quantities[q.key]) || 0);
+              const cur = S.computed.quantities && S.computed.quantities[q.key];
+              if (cur) {
+                cur.today = v;
+                cur.cum = round6((cur.prevCum || 0) + v);
+                cur.rate = q.designQty > 0 ? (cur.cum / q.designQty) : 0;
+              }
+            }
+            for (const cat of ['crew', 'equip', 'material']) {
+              const map = S.computed[cat];
+              if (!map) continue;
+              const pMap = draftPayload[cat] || {};
+              for (const [k, cur] of Object.entries(map)) {
+                const v = Number(pMap[k] || 0);
+                cur.today = v;
+                const base = cat === 'material' ? (cur.prevCum ?? cur.prev ?? 0) : (cur.prev ?? 0);
+                cur.cum = round6(base + v);
+              }
+            }
+          }
+        }
+        applyDataToForm({
+          log: S.log,
+          exists: S.exists,
+          computed: S.computed,
+          excelSync: S.excelSync,
+          master: S.master,
+        });
+        setDirty(wasDirty);
+      }
+    }
+
+    async function execMasterOps(ops) {
+      try {
+        const res = await apiFetch('/api/worklog/master/ops', {
+          method: 'POST',
+          body: JSON.stringify({ ops }),
+        });
+        const out = await res.json().catch(() => ({}));
+        if (!res.ok || !out.ok) {
+          toast(out.error || '마스터 편집 실패', 'err');
+          return false;
+        }
+        S.master = out.master;
+        S.masterDraft = JSON.parse(JSON.stringify(out.master));
+        if (out.excelUnmapped) S.excelUnmapped = out.excelUnmapped;
+        S.masterDirtyOps = true;
+        renderMasterTable();
+        return true;
+      } catch (e) {
+        toast(`마스터 편집 오류: ${e.message}`, 'err');
+        return false;
+      }
+    }
+
+    async function saveMasterOpeningPatch(cat, key, val) {
+      try {
+        const res = await apiFetch('/api/worklog/master', {
+          method: 'PUT',
+          body: JSON.stringify({ opening: { [cat]: { [key]: val } } }),
+        });
+        const out = await res.json().catch(() => ({}));
+        if (!res.ok || !out.ok) {
+          toast(out.error || '이월값 저장 실패', 'err');
+          return false;
+        }
+        S.master = out.master;
+        if (S.masterDraft && S.masterDraft.opening && S.masterDraft.opening[cat]) {
+          S.masterDraft.opening[cat][key] = out.master.opening[cat][key];
+        }
+        S.masterDirtyOps = true;
+        return true;
+      } catch (e) {
+        toast(`이월값 저장 오류: ${e.message}`, 'err');
+        return false;
+      }
+    }
+
+    function switchMasterTab(tab) {
+      S.masterTab = tab;
+      S.masterInlineAdd = null;
+      document.getElementById('mtab-qty').classList.toggle('active', tab === 'qty');
+      document.getElementById('mtab-crew').classList.toggle('active', tab === 'crew');
+      document.getElementById('mtab-equip').classList.toggle('active', tab === 'equip');
+      document.getElementById('mtab-mat').classList.toggle('active', tab === 'mat');
+      renderMasterTable();
+    }
+
+    function renderMasterTable() {
+      const wrap = document.getElementById('master-table-wrap');
+      const d = S.masterDraft;
+      if (!d) return;
+      const ro = !S.isAdmin;
+      const retiredObj = d.retired || { quantities: [], crew: [], equip: [], material: [] };
+      const unmappedObj = S.excelUnmapped || { quantities: [], crew: [], equip: [], material: [] };
+
+      const showRetChk = el('input', {
+        type: 'checkbox',
+        checked: S.masterShowRetired,
+        onchange: () => {
+          S.masterShowRetired = showRetChk.checked;
+          renderMasterTable();
+        },
+      });
+
+      if (S.masterTab === 'qty') {
+        const qByKey = new Map((d.quantities || []).map((q) => [q.key, q]));
+        const retSet = new Set(retiredObj.quantities || []);
+        const unmapSet = new Set(unmappedObj.quantities || []);
+        const qtree = Array.isArray(d.qtree) ? d.qtree : [];
+
+        const countTreeLeaves = (node) => {
+          if (!node) return 0;
+          if (node.key) return (!retSet.has(node.key) || S.masterShowRetired) ? 1 : 0;
+          return (node.children || []).reduce((acc, ch) => acc + countTreeLeaves(ch), 0);
+        };
+
+        const collectGroupTargets = (nodes, prefix = '', excludeNode = null, out = []) => {
+          for (const n of nodes) {
+            if (!n || n.key || n === excludeNode) continue;
+            const pathTxt = prefix ? `${prefix} > ${n.label}` : n.label;
+            out.push({ id: n.id, label: pathTxt });
+            if (Array.isArray(n.children)) collectGroupTargets(n.children, pathTxt, excludeNode, out);
+          }
+          return out;
+        };
+
+        const makeInlineAddRow = (parentId, depth, mode) => {
+          const lblInp = el('input', {
+            type: 'text',
+            placeholder: mode === 'group' ? '새 그룹 이름' : '새 항목 이름',
+            maxlength: '40',
+            style: 'width:150px; padding:2px 6px;',
+          });
+          const unitInp = mode === 'leaf' ? el('input', { type: 'text', placeholder: '단위', maxlength: '20', style: 'width:65px; padding:2px 6px;' }) : null;
+          const dqInp = mode === 'leaf' ? el('input', { type: 'text', class: 'num-inp', placeholder: '설계수량', value: '0', style: 'width:80px;' }) : null;
+          const submitFn = async () => {
+            const lbl = lblInp.value.trim();
+            if (!lbl) { toast('이름을 입력하세요.', 'warn'); lblInp.focus(); return; }
+            if (mode === 'group') {
+              const ok = await execMasterOps([{ op: 'addGroup', parentId: parentId || null, label: lbl }]);
+              if (ok) { S.masterInlineAdd = null; renderMasterTable(); }
+            } else {
+              const ok = await execMasterOps([{
+                op: 'addLeaf',
+                parentId,
+                label: lbl,
+                unit: unitInp.value.trim(),
+                designQty: Number(dqInp.value) || 0,
+              }]);
+              if (ok) { S.masterInlineAdd = null; renderMasterTable(); }
+            }
+          };
+          lblInp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') submitFn(); });
+          return el('div', {
+            class: 'qtree-inline-add',
+            style: `margin-left:${depth * 16}px;`,
+          },
+            el('span', { text: mode === 'group' ? '＋그룹:' : '＋항목:' }),
+            lblInp,
+            unitInp,
+            dqInp,
+            el('button', { type: 'button', class: 'qtree-btn', disabled: ro, onclick: submitFn, text: '추가' }),
+            el('button', { type: 'button', class: 'qtree-btn', onclick: () => { S.masterInlineAdd = null; renderMasterTable(); }, text: '취소' })
+          );
+        };
+
+        const rowNodes = [];
+        const renderNodes = (nodes, parentId, depth) => {
+          for (let idx = 0; idx < nodes.length; idx++) {
+            const node = nodes[idx];
+            if (!node) continue;
+            if (!node.key) {
+              const collapsed = S.masterCollapsedGroups.has(node.id);
+              const leafCnt = countTreeLeaves(node);
+              const lblInp = el('input', {
+                type: 'text',
+                class: 'qtree-lbl-inp',
+                value: node.label,
+                disabled: ro,
+                'aria-label': `그룹 ${node.label}`,
+              });
+              const commitRename = async () => {
+                const nv = lblInp.value.trim();
+                if (nv === node.label) return;
+                const ok = await execMasterOps([{ op: 'rename', id: node.id, label: nv }]);
+                if (!ok) lblInp.value = node.label;
+              };
+              lblInp.addEventListener('blur', commitRename);
+              lblInp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') lblInp.blur(); });
+
+              const targets = [{ id: '', label: '(최상위)' }, ...collectGroupTargets(qtree, '', node)];
+              const moveSel = el('select', {
+                class: 'col-opt-select',
+                disabled: ro,
+                title: '다른 위치로 이동',
+                onchange: async () => {
+                  const dest = moveSel.value;
+                  if (dest === '__none__') return;
+                  await execMasterOps([{ op: 'move', id: node.id, parentId: dest || null, index: 999 }]);
+                },
+              }, el('option', { value: '__none__', text: '이동…' }), ...targets.map((t) => el('option', { value: t.id, text: t.label })));
+
+              rowNodes.push(el('div', {
+                class: 'qtree-row qtree-group',
+                'data-qtree-group': node.id,
+                style: `margin-left:${depth * 16}px;`,
+              },
+                el('div', { class: 'qtree-indent' },
+                  el('button', {
+                    type: 'button',
+                    class: 'qtree-toggle',
+                    text: collapsed ? '▶' : '▼',
+                    onclick: () => {
+                      if (collapsed) S.masterCollapsedGroups.delete(node.id);
+                      else S.masterCollapsedGroups.add(node.id);
+                      renderMasterTable();
+                    },
+                  }),
+                  lblInp,
+                  el('span', { class: 'qtree-badge cnt', text: `${leafCnt}` })
+                ),
+                el('div', { class: 'qtree-actions' },
+                  el('button', {
+                    type: 'button', class: 'qtree-btn', disabled: ro, text: '＋그룹',
+                    onclick: () => { S.masterCollapsedGroups.delete(node.id); S.masterInlineAdd = { parentId: node.id, mode: 'group' }; renderMasterTable(); },
+                  }),
+                  el('button', {
+                    type: 'button', class: 'qtree-btn', disabled: ro, text: '＋항목',
+                    onclick: () => { S.masterCollapsedGroups.delete(node.id); S.masterInlineAdd = { parentId: node.id, mode: 'leaf' }; renderMasterTable(); },
+                  }),
+                  el('button', {
+                    type: 'button', class: 'qtree-btn', disabled: ro || idx === 0, text: '↑',
+                    onclick: () => execMasterOps([{ op: 'move', id: node.id, parentId: parentId || null, index: idx - 1 }]),
+                  }),
+                  el('button', {
+                    type: 'button', class: 'qtree-btn', disabled: ro || idx === nodes.length - 1, text: '↓',
+                    onclick: () => execMasterOps([{ op: 'move', id: node.id, parentId: parentId || null, index: idx + 1 }]),
+                  }),
+                  moveSel
+                )
+              ));
+
+              if (!collapsed) {
+                if (S.masterInlineAdd && S.masterInlineAdd.parentId === node.id) {
+                  rowNodes.push(makeInlineAddRow(node.id, depth + 1, S.masterInlineAdd.mode));
+                }
+                if (Array.isArray(node.children)) renderNodes(node.children, node.id, depth + 1);
+              }
+            } else {
+              const q = qByKey.get(node.key);
+              if (!q) continue;
+              const isRet = retSet.has(q.key);
+              if (isRet && !S.masterShowRetired) continue;
+              const isUnmap = unmapSet.has(q.key);
+              const curLabel = q.label || q.name || q.key;
+
+              const lblInp = el('input', {
+                type: 'text',
+                class: 'qtree-lbl-inp',
+                value: curLabel,
+                disabled: ro,
+                'aria-label': `항목 ${curLabel}`,
+              });
+              const commitLeafRename = async () => {
+                const nv = lblInp.value.trim();
+                if (nv === curLabel) return;
+                const ok = await execMasterOps([{ op: 'rename', key: q.key, label: nv }]);
+                if (!ok) lblInp.value = curLabel;
+              };
+              lblInp.addEventListener('blur', commitLeafRename);
+              lblInp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') lblInp.blur(); });
+
+              const uInp = el('input', { type: 'text', value: q.unit || '', disabled: ro, style: 'width:58px; padding:2px 4px;', title: '단위' });
+              const dqInp = el('input', { type: 'text', class: 'num-inp', value: String(q.designQty ?? 0), disabled: ro, style: 'width:76px;', title: '설계수량' });
+              const commitSetLeaf = async () => {
+                const nu = uInp.value.trim();
+                const ndq = Number(dqInp.value);
+                if (!Number.isFinite(ndq) || ndq < 0) {
+                  toast('설계수량은 0 이상 숫자여야 합니다.', 'warn');
+                  dqInp.value = String(q.designQty ?? 0);
+                  return;
+                }
+                if (nu === (q.unit || '') && round6(ndq) === round6(Number(q.designQty ?? 0))) return;
+                const ok = await execMasterOps([{ op: 'setLeaf', key: q.key, unit: nu, designQty: ndq }]);
+                if (!ok) { uInp.value = q.unit || ''; dqInp.value = String(q.designQty ?? 0); }
+              };
+              uInp.addEventListener('blur', commitSetLeaf);
+              dqInp.addEventListener('blur', commitSetLeaf);
+              uInp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') uInp.blur(); });
+              dqInp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') dqInp.blur(); });
+
+              const curOp = (d.opening && d.opening.quantities && d.opening.quantities[q.key]) ?? 0;
+              const opInp = el('input', { type: 'text', class: 'num-inp', value: String(curOp), disabled: ro, style: 'width:76px;', title: '이월 시작값' });
+              const commitOp = async () => {
+                const nv = Number(opInp.value);
+                if (!Number.isFinite(nv) || nv < 0) { opInp.value = String(curOp); return; }
+                if (round6(nv) === round6(Number(curOp))) return;
+                const ok = await saveMasterOpeningPatch('quantities', q.key, nv);
+                if (!ok) opInp.value = String(curOp);
+              };
+              opInp.addEventListener('blur', commitOp);
+              opInp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') opInp.blur(); });
+
+              const targets = collectGroupTargets(qtree, '', null);
+              const moveSel = el('select', {
+                class: 'col-opt-select',
+                disabled: ro,
+                title: '다른 그룹으로 이동',
+                onchange: async () => {
+                  const dest = moveSel.value;
+                  if (dest === '__none__') return;
+                  await execMasterOps([{ op: 'move', key: q.key, parentId: dest, index: 999 }]);
+                },
+              }, el('option', { value: '__none__', text: '이동…' }), ...targets.map((t) => el('option', { value: t.id, text: t.label })));
+
+              rowNodes.push(el('div', {
+                class: isRet ? 'qtree-row qtree-leaf qtree-retired' : 'qtree-row qtree-leaf',
+                'data-qtree-leaf': q.key,
+                style: `margin-left:${depth * 16}px;`,
+              },
+                el('div', { class: 'qtree-indent' },
+                  lblInp,
+                  isRet ? el('span', { class: 'qtree-badge retired', text: '사용 중지' }) : null,
+                  isUnmap ? el('span', {
+                    class: 'qtree-badge unmapped',
+                    text: '엑셀 미반영',
+                    title: '현재 엑셀 양식에 칸이 없어 엑셀 출력에는 나오지 않습니다. 화면·누계에는 정상 반영',
+                  }) : null
+                ),
+                el('div', { class: 'qtree-actions' },
+                  uInp,
+                  dqInp,
+                  opInp,
+                  el('button', {
+                    type: 'button', class: 'qtree-btn', disabled: ro || idx === 0, text: '↑',
+                    onclick: () => execMasterOps([{ op: 'move', key: q.key, parentId, index: idx - 1 }]),
+                  }),
+                  el('button', {
+                    type: 'button', class: 'qtree-btn', disabled: ro || idx === nodes.length - 1, text: '↓',
+                    onclick: () => execMasterOps([{ op: 'move', key: q.key, parentId, index: idx + 1 }]),
+                  }),
+                  moveSel,
+                  el('button', {
+                    type: 'button',
+                    class: 'qtree-btn',
+                    disabled: ro,
+                    text: isRet ? '복원' : '사용 중지',
+                    onclick: async () => {
+                      if (!isRet && !confirm('지금까지의 기록·누계는 유지되며 입력 화면에서만 숨겨집니다. 언제든 복원 가능합니다.')) return;
+                      await execMasterOps([{ op: isRet ? 'restore' : 'retire', kind: 'quantities', key: q.key }]);
+                    },
+                  })
+                )
+              ));
+            }
+          }
+        };
+
+        if (S.masterInlineAdd && S.masterInlineAdd.parentId === null) {
+          rowNodes.push(makeInlineAddRow(null, 0, 'group'));
+        }
+        renderNodes(qtree, null, 0);
+
+        const toolbar = el('div', { class: 'qtree-toolbar' },
+          el('div', { style: 'display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;' },
+            el('button', {
+              type: 'button', class: 'btn sm', disabled: ro, text: '＋최상위 그룹',
+              onclick: () => { S.masterInlineAdd = { parentId: null, mode: 'group' }; renderMasterTable(); },
+            }),
+            el('label', { style: 'display:inline-flex; align-items:center; gap:0.25rem; cursor:pointer;' }, showRetChk, el('span', { text: '사용 중지 항목 보기' }))
+          ),
+          el('span', {
+            class: unmapSet.size > 0 ? 'qtree-badge unmapped' : 'sub-hint',
+            text: `엑셀 미반영 ${unmapSet.size}건`,
+            title: '현재 엑셀 양식에 칸이 없어 엑셀 출력에는 나오지 않습니다. 화면·누계에는 정상 반영',
+          })
+        );
+        wrap.replaceChildren(toolbar, el('div', { class: 'qtree-list' }, ...rowNodes));
+      } else {
+        const cat = S.masterTab === 'crew' ? 'crew' : (S.masterTab === 'equip' ? 'equip' : 'material');
+        const rawList = d[cat] || [];
+        const retSet = new Set(retiredObj[cat] || []);
+        const unmapSet = new Set(unmappedObj[cat] || []);
+
+        const toolbar = el('div', { class: 'qtree-toolbar' },
+          el('label', { style: 'display:inline-flex; align-items:center; gap:0.25rem; cursor:pointer;' }, showRetChk, el('span', { text: '사용 중지 항목 보기' })),
+          el('span', {
+            class: unmapSet.size > 0 ? 'qtree-badge unmapped' : 'sub-hint',
+            text: `엑셀 미반영 ${unmapSet.size}건`,
+            title: '현재 엑셀 양식에 칸이 없어 엑셀 출력에는 나오지 않습니다. 화면·누계에는 정상 반영',
+          })
+        );
+
+        const rows = [];
+        for (let idx = 0; idx < rawList.length; idx++) {
+          const item = rawList[idx];
+          const name = cat === 'material' ? item.name : item;
+          const unit = cat === 'material' ? (item.unit || '') : '';
+          const isRet = retSet.has(name);
+          if (isRet && !S.masterShowRetired) continue;
+          const isUnmap = unmapSet.has(name);
+
+          const curOp = (d.opening && d.opening[cat] && d.opening[cat][name]) ?? 0;
+          const opInp = el('input', {
+            type: 'text',
+            class: 'num-inp',
+            value: String(curOp),
+            disabled: ro,
+            style: 'width:80px;',
+          });
+          const commitOp = async () => {
+            const nv = Number(opInp.value);
+            if (!Number.isFinite(nv) || nv < 0) { opInp.value = String(curOp); return; }
+            if (round6(nv) === round6(Number(curOp))) return;
+            const ok = await saveMasterOpeningPatch(cat, name, nv);
+            if (!ok) opInp.value = String(curOp);
+          };
+          opInp.addEventListener('blur', commitOp);
+          opInp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') opInp.blur(); });
+
+          rows.push(el('tr', { class: isRet ? 'qtree-retired' : '', 'data-master-item': name },
+            el('td', {},
+              el('span', { class: 'master-item-name', text: name }),
+              isRet ? el('span', { class: 'qtree-badge retired', style: 'margin-left:4px;', text: '사용 중지' }) : null,
+              isUnmap ? el('span', {
+                class: 'qtree-badge unmapped',
+                style: 'margin-left:4px;',
+                text: '엑셀 미반영',
+                title: '현재 엑셀 양식에 칸이 없어 엑셀 출력에는 나오지 않습니다. 화면·누계에는 정상 반영',
+              }) : null
+            ),
+            cat === 'material' ? el('td', { text: unit }) : null,
+            el('td', {}, opInp),
+            el('td', {},
+              el('div', { class: 'qtree-actions' },
+                el('button', {
+                  type: 'button', class: 'qtree-btn', disabled: ro, text: '이름 변경',
+                  onclick: async () => {
+                    const nextName = prompt(`'${name}'의 새 이름을 입력하세요.\n(모든 날짜의 기록이 새 이름으로 이관됩니다)`, name);
+                    if (!nextName || nextName.trim() === name) return;
+                    if (!confirm(`'${name}' → '${nextName.trim()}'\n모든 날짜의 기록이 새 이름으로 이관됩니다. 진행하시겠습니까?`)) return;
+                    await execMasterOps([{ op: 'renameItem', kind: cat, from: name, to: nextName.trim() }]);
+                  },
+                }),
+                el('button', {
+                  type: 'button', class: 'qtree-btn', disabled: ro || idx === 0, text: '↑',
+                  onclick: () => execMasterOps([{ op: 'moveItem', kind: cat, key: name, index: idx - 1 }]),
+                }),
+                el('button', {
+                  type: 'button', class: 'qtree-btn', disabled: ro || idx === rawList.length - 1, text: '↓',
+                  onclick: () => execMasterOps([{ op: 'moveItem', kind: cat, key: name, index: idx + 1 }]),
+                }),
+                el('button', {
+                  type: 'button', class: 'qtree-btn', disabled: ro, text: isRet ? '복원' : '사용 중지',
+                  onclick: async () => {
+                    if (!isRet && !confirm('지금까지의 기록·누계는 유지되며 입력 화면에서만 숨겨집니다. 언제든 복원 가능합니다.')) return;
+                    await execMasterOps([{ op: isRet ? 'restore' : 'retire', kind: cat, key: name }]);
+                  },
+                })
+              )
+            )
+          ));
+        }
+
+        const addNameInp = el('input', { type: 'text', placeholder: '새 항목 이름', maxlength: '40', disabled: ro, style: 'width:150px; padding:2px 6px;' });
+        const addUnitInp = cat === 'material' ? el('input', { type: 'text', placeholder: '단위', maxlength: '20', disabled: ro, style: 'width:65px; padding:2px 6px;' }) : null;
+        const addBtn = el('button', {
+          type: 'button',
+          class: 'btn sm',
+          disabled: ro,
+          text: '＋항목 추가',
+          onclick: async () => {
+            const nm = addNameInp.value.trim();
+            if (!nm) { toast('항목 이름을 입력하세요.', 'warn'); return; }
+            const opObj = { op: 'addItem', kind: cat, name: nm };
+            if (cat === 'material') opObj.unit = addUnitInp.value.trim();
+            const ok = await execMasterOps([opObj]);
+            if (ok) { addNameInp.value = ''; if (addUnitInp) addUnitInp.value = ''; }
+          },
+        });
+        const addBar = el('div', { class: 'qtree-inline-add', style: 'margin-top:0.45rem;' }, addNameInp, addUnitInp, addBtn);
+
+        wrap.replaceChildren(
+          toolbar,
+          el('table', { class: 'wl-table', style: 'min-width:340px;' },
+            el('thead', {}, el('tr', {},
+              el('th', { text: '항목명' }),
+              cat === 'material' ? el('th', { text: '단위' }) : null,
+              el('th', { text: '이월 시작값' }),
+              el('th', { text: '관리' })
+            )),
+            el('tbody', {}, ...rows)
+          ),
+          addBar
+        );
+      }
+    }
+
+    async function saveMaster() {
+      const d = S.masterDraft;
+      if (!d) return;
+      d.projectName = document.getElementById('m-project-name').value.trim();
+      d.signLeft = document.getElementById('m-sign-left').value.trim();
+      d.signRight = document.getElementById('m-sign-right').value.trim();
+      const res = await apiFetch('/api/worklog/master', {
+        method: 'PUT',
+        body: JSON.stringify({
+          projectName: d.projectName,
+          signLeft: d.signLeft,
+          signRight: d.signRight,
+          quantities: d.quantities,
+          opening: d.opening,
+        }),
+      });
+      const out = await res.json();
+      if (!res.ok || !out.ok) {
+        toast(out.error || '마스터 저장 실패', 'err');
+        return;
+      }
+      document.getElementById('master-modal').classList.remove('open');
+      toast('마스터 설정이 저장되었습니다.', 'ok');
+      S.master = out.master;
+      buildTablesOnce(S.master);
+      await loadDate(S.date, true);
+    }
+
+    // 로그인 모달
+    let loginMode = 'office';
+    function openLoginModal() {
+      document.getElementById('login-err').style.display = 'none';
+      document.getElementById('inp-login-pw').value = '';
+      document.getElementById('login-modal').classList.add('open');
+      document.getElementById('inp-login-pw').focus();
+    }
+
+    function setLoginMode(mode) {
+      loginMode = mode;
+      document.getElementById('tab-login-office').classList.toggle('active', mode === 'office');
+      document.getElementById('tab-login-admin').classList.toggle('active', mode === 'admin');
+    }
+
+    async function submitLogin() {
+      const pw = document.getElementById('inp-login-pw').value;
+      const errEl = document.getElementById('login-err');
+      errEl.style.display = 'none';
+      const url = loginMode === 'admin' ? '/api/login' : '/api/office/login';
+      const res = await apiFetch(url, { method: 'POST', body: JSON.stringify({ password: pw }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        errEl.textContent = data.error || '비밀번호가 올바르지 않습니다.';
+        errEl.style.display = 'block';
+        return;
+      }
+      if (loginMode === 'admin' && data.token) {
+        localStorage.setItem(siteKey('tok'), data.token);
+      }
+      document.getElementById('login-modal').classList.remove('open');
+      await checkAuthAndInit();
+    }
+
+    async function doLogout() {
+      if (S.dirty && !confirm('저장하지 않은 변경사항이 있습니다. 로그아웃하시겠습니까?')) return;
+      localStorage.removeItem(siteKey('tok'));
+      try { await apiFetch('/api/office/logout', { method: 'POST' }); } catch { }
+      S.isAdmin = false;
+      S.isOffice = false;
+      setDirty(false);
+      await checkAuthAndInit();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      document.getElementById('lnk-home').href = withSitePrefix('/');
+      loadCollapsedState();
+      loadColsState();
+
+      document.getElementById('btn-prev-day').onclick = () => loadDate(shiftYmd(S.date || todayLocalYmd(), -1));
+      document.getElementById('btn-next-day').onclick = () => loadDate(shiftYmd(S.date || todayLocalYmd(), 1));
+      document.getElementById('btn-today').onclick = () => loadDate(todayLocalYmd());
+      document.getElementById('inp-date').onchange = (e) => {
+        if (e.target.value) loadDate(e.target.value);
+      };
+
+      for (const id of ['inp-weather', 'inp-temp-min', 'inp-temp-max', 'inp-rain']) {
+        document.getElementById(id).addEventListener('input', () => setDirty(true));
+      }
+      for (const id of ['inp-month-plan', 'inp-month-actual', 'inp-cum-plan', 'inp-cum-actual']) {
+        document.getElementById(id).addEventListener('input', () => { setDirty(true); updateProgressPreview(); });
+      }
+
+      const syncPrevOverrideUI = (checked) => {
+        S.prevOverrideMode = checked;
+        document.getElementById('chk-prev-override').checked = checked;
+        document.getElementById('btn-prev-revert').style.display = checked ? '' : 'none';
+        const chkF = document.getElementById('chk-form-prev-override');
+        const btnF = document.getElementById('btn-form-prev-revert');
+        if (chkF) chkF.checked = checked;
+        if (btnF) btnF.style.display = checked ? '' : 'none';
+        for (const ta of S.workPrevAreas.values()) {
+          ta.readOnly = !checked;
+        }
+        for (const [mk, inp] of S.formEls.inputs.entries()) {
+          if (mk.startsWith('workPrev:')) {
+            inp.readOnly = !checked;
+            inp.classList.toggle('ro', !checked);
+          }
+        }
+        setDirty(true);
+      };
+      const doPrevRevert = async () => {
+        if (!confirm('직전 작업일 승계 내용으로 되돌리시겠습니까?')) return;
+        S.prevOverrideMode = false;
+        document.getElementById('chk-prev-override').checked = false;
+        document.getElementById('btn-prev-revert').style.display = 'none';
+        const chkF = document.getElementById('chk-form-prev-override');
+        const btnF = document.getElementById('btn-form-prev-revert');
+        if (chkF) chkF.checked = false;
+        if (btnF) btnF.style.display = 'none';
+        // 서버 GET에서 workPrev 재조회
+        const res = await apiFetch(`/api/worklog/logs/${encodeURIComponent(S.date)}`);
+        if (res.ok) {
+          const data = await res.json();
+          const prevSrc = (data.computed && data.computed.workPrev) || {};
+          for (const sec of (S.master.sections || [])) {
+            const ta = S.workPrevAreas.get(sec);
+            if (ta) {
+              ta.value = (prevSrc[sec] || []).join('\n');
+              ta.readOnly = true;
+            }
+            const pArr = prevSrc[sec] || [];
+            for (let i = 0; i < 7; i++) {
+              const inp = S.formEls.inputs.get(`workPrev:${sec}:${i}`);
+              if (inp) {
+                inp.value = pArr[i] || '';
+                inp.readOnly = true;
+                inp.classList.add('ro');
+              }
+            }
+          }
+          setDirty(true);
+        }
+      };
+      document.getElementById('chk-prev-override').onchange = (e) => syncPrevOverrideUI(e.target.checked);
+      document.getElementById('btn-prev-revert').onclick = doPrevRevert;
+      document.getElementById('chk-form-prev-override').onchange = (e) => syncPrevOverrideUI(e.target.checked);
+      document.getElementById('btn-form-prev-revert').onclick = doPrevRevert;
+
+      const switchViewMode = async (targetMode) => {
+        if (targetMode === 'form' && S.formUnavailable) {
+          toast('양식 엔진이 설치되지 않아 카드형만 사용할 수 있습니다.', 'warn');
+          return;
+        }
+        const curMode = effectiveViewMode();
+        if (curMode === targetMode) return;
+        const wasDirty = S.dirty;
+        const draftPayload = S.master ? collectPayloadFromForm() : null;
+        if (targetMode === 'form' && !S.formLoaded) {
+          const ok = await loadFormStructureOnce();
+          if (!ok) return;
+        }
+        S.viewMode = targetMode;
+        try { localStorage.setItem(siteKey('worklog_view'), targetMode); } catch { }
+        if (draftPayload && S.log && S.computed) {
+          Object.assign(S.log, {
+            weather: draftPayload.weather,
+            tempMin: draftPayload.tempMin,
+            tempMax: draftPayload.tempMax,
+            rain: draftPayload.rain,
+            progress: draftPayload.progress,
+            workToday: draftPayload.workToday,
+            workPrevOverride: draftPayload.workPrevOverride,
+            quantities: draftPayload.quantities,
+            crew: draftPayload.crew,
+            equip: draftPayload.equip,
+            material: draftPayload.material,
+          });
+          if (draftPayload.workPrevOverride) {
+            S.computed.workPrev = draftPayload.workPrevOverride;
+          }
+          const syncComp = (kind, valsMap, isSimple) => {
+            const compObj = (S.computed[kind] = S.computed[kind] || {});
+            for (const [k, c] of Object.entries(compObj)) {
+              const t = Number(valsMap[k] || 0);
+              const p = Number(isSimple ? (c.prev ?? 0) : (c.prevCum ?? 0));
+              c.today = t;
+              c.cum = round6(p + t);
+              if (kind === 'quantities') {
+                const qm = (S.master.quantities || []).find((x) => x.key === k);
+                const dq = qm ? Number(qm.designQty || 0) : 0;
+                c.rate = dq > 0 ? round6(c.cum / dq) : 0;
+              }
+            }
+          };
+          syncComp('quantities', draftPayload.quantities, false);
+          syncComp('crew', draftPayload.crew, true);
+          syncComp('equip', draftPayload.equip, true);
+          syncComp('material', draftPayload.material, false);
+          applyDataToForm({
+            log: S.log,
+            exists: S.exists,
+            computed: S.computed,
+            excelSync: S.excelSync,
+            master: S.master,
+          });
+          setDirty(wasDirty);
+        }
+        updateViewVisibility();
+      };
+      document.getElementById('btn-view-form').onclick = () => switchViewMode('form');
+      document.getElementById('btn-view-cards').onclick = () => switchViewMode('cards');
+
+      const setManualZoom = (delta) => {
+        const sheet = document.querySelector('#form-sheet-slot .wl-sheet');
+        const cur = sheet && sheet.style.zoom ? Math.round(Number(sheet.style.zoom) * 100) : 100;
+        const next = Math.min(140, Math.max(70, cur + delta));
+        S.formZoom = String(next);
+        try { localStorage.setItem(siteKey('worklog_zoom'), S.formZoom); } catch { }
+        applyFormZoom();
+      };
+      document.getElementById('btn-zoom-out').onclick = () => setManualZoom(-10);
+      document.getElementById('btn-zoom-in').onclick = () => setManualZoom(10);
+      document.getElementById('btn-zoom-reset').onclick = () => {
+        S.formZoom = '100';
+        try { localStorage.setItem(siteKey('worklog_zoom'), S.formZoom); } catch { }
+        applyFormZoom();
+      };
+      document.getElementById('btn-zoom-fit').onclick = () => {
+        S.formZoom = 'auto';
+        try { localStorage.setItem(siteKey('worklog_zoom'), S.formZoom); } catch { }
+        applyFormZoom();
+      };
+      window.addEventListener('resize', () => {
+        updateViewVisibility();
+      });
+
+      document.getElementById('btn-expand-all').onclick = () => {
+        document.querySelectorAll('#cards-flow-wrap .flow-card').forEach((card) => {
+          card.classList.remove('collapsed');
+          const arrow = card.querySelector('.card-title-btn span');
+          if (arrow) arrow.textContent = '▼';
+        });
+        S.collapsedSections = {};
+        saveCollapsedState();
+        scheduleUnifyCardWidths();
+      };
+      document.getElementById('btn-collapse-all').onclick = () => {
+        document.querySelectorAll('#cards-flow-wrap .flow-card').forEach((card) => {
+          card.classList.add('collapsed');
+          const arrow = card.querySelector('.card-title-btn span');
+          if (arrow) arrow.textContent = '▶';
+          const key = card.getAttribute('data-card-key') || '';
+          if (key.startsWith('qty:')) S.collapsedSections[key.slice(4)] = true;
+          else if (key === 'crew') S.collapsedSections['__crew'] = true;
+          else if (key === 'equip') S.collapsedSections['__equip'] = true;
+          else if (key === 'material') S.collapsedSections['__material'] = true;
+        });
+        saveCollapsedState();
+        scheduleUnifyCardWidths();
+      };
+      document.getElementById('sel-all-cols').onchange = (e) => {
+        const v = e.target.value;
+        if (v === 'individual') return;
+        if (v === 'auto') {
+          S.cardCols = {};
+        } else {
+          const n = Number(v);
+          document.querySelectorAll('#cards-flow-wrap .flow-card').forEach((card) => {
+            const key = card.getAttribute('data-card-key');
+            if (key) S.cardCols[key] = n;
+          });
+        }
+        saveColsState();
+        document.querySelectorAll('#cards-flow-wrap .flow-card').forEach((card) => {
+          if (card._rerenderBody) card._rerenderBody();
+        });
+        scheduleUnifyCardWidths();
+      };
+      document.getElementById('btn-reset-cols').onclick = () => {
+        S.cardCols = {};
+        saveColsState();
+        const allSel = document.getElementById('sel-all-cols');
+        if (allSel) allSel.value = 'individual';
+        document.querySelectorAll('#cards-flow-wrap .flow-card').forEach((card) => {
+          if (card._rerenderBody) card._rerenderBody();
+        });
+        scheduleUnifyCardWidths();
+      };
+
+      document.getElementById('btn-save').onclick = saveCurrentLog;
+      document.getElementById('btn-dl-month').onclick = () => {
+        const ym = (S.date || todayLocalYmd()).slice(0, 7);
+        downloadExcel(`/api/worklog/excel/${encodeURIComponent(ym)}`, `작업일지_${ym}.xlsx`);
+      };
+      document.getElementById('btn-dl-day').onclick = () => {
+        const d = S.date || todayLocalYmd();
+        downloadExcel(`/api/worklog/logs/${encodeURIComponent(d)}/xlsx`, `작업일지_${d}.xlsx`);
+      };
+      document.getElementById('btn-print').onclick = printCurrentLog;
+
+      const onWeatherModeChange = (mode) => {
+        setWeatherMode(mode);
+        if (mode === 'auto' && S.isOffice && areWeatherFieldsEmpty() && S.date) {
+          fetchAndApplyWorklogWeather(S.date, true);
+        }
+      };
+      document.getElementById('sel-weather-mode').onchange = (e) => onWeatherModeChange(e.target.value);
+      document.getElementById('sel-form-weather-mode').onchange = (e) => onWeatherModeChange(e.target.value);
+      document.getElementById('btn-weather-import').onclick = () => {
+        if (S.date) fetchAndApplyWorklogWeather(S.date, false);
+      };
+      document.getElementById('btn-form-weather-import').onclick = () => {
+        if (S.date) fetchAndApplyWorklogWeather(S.date, false);
+      };
+
+      document.getElementById('btn-delete').onclick = () => {
+        const adjCnt = countAdjustItems(S.adjust);
+        const msg = adjCnt > 0
+          ? `${S.date} 작업일지를 삭제하시겠습니까?\n이 날짜의 누계 보정 ${adjCnt}건이 함께 삭제되어 이후 누계가 바뀝니다.`
+          : `${S.date} 작업일지를 삭제하시겠습니까?`;
+        document.getElementById('del-confirm-msg').textContent = msg;
+        document.getElementById('delete-modal').classList.add('open');
+      };
+      document.getElementById('badge-adjust').onclick = (ev) => {
+        ev.stopPropagation();
+        toggleAdjustPopover();
+      };
+      document.getElementById('btn-adjust-pop-close').onclick = () => {
+        document.getElementById('adjust-popover').style.display = 'none';
+      };
+      document.addEventListener('click', (ev) => {
+        const pop = document.getElementById('adjust-popover');
+        const btn = document.getElementById('badge-adjust');
+        if (pop && pop.style.display !== 'none' && !pop.contains(ev.target) && ev.target !== btn) {
+          pop.style.display = 'none';
+        }
+      });
+      document.getElementById('btn-del-close').onclick = () => document.getElementById('delete-modal').classList.remove('open');
+      document.getElementById('btn-del-cancel').onclick = () => document.getElementById('delete-modal').classList.remove('open');
+      document.getElementById('btn-del-confirm').onclick = async () => {
+        document.getElementById('delete-modal').classList.remove('open');
+        const res = await apiFetch(`/api/worklog/logs/${encodeURIComponent(S.date)}`, { method: 'DELETE' });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          toast(d.error || '삭제 실패', 'err');
+          return;
+        }
+        toast(`${S.date} 작업일지를 삭제했습니다.`, 'ok');
+        await loadDate(S.date, true);
+      };
+
+      document.getElementById('btn-master').onclick = openMasterModal;
+      document.getElementById('btn-master-close').onclick = closeMasterModal;
+      document.getElementById('btn-master-cancel').onclick = closeMasterModal;
+      document.getElementById('btn-master-save').onclick = saveMaster;
+      document.getElementById('mtab-qty').onclick = () => switchMasterTab('qty');
+      document.getElementById('mtab-crew').onclick = () => switchMasterTab('crew');
+      document.getElementById('mtab-equip').onclick = () => switchMasterTab('equip');
+      document.getElementById('mtab-mat').onclick = () => switchMasterTab('mat');
+
+      const runHistoryImport = async (dryRun) => {
+        if (!S.importData || !Array.isArray(S.importData.blocks)) return;
+        const prevEl = document.getElementById('import-preview');
+        const histDet = document.getElementById('import-history-details');
+        const histSum = document.getElementById('import-history-summary');
+        const histList = document.getElementById('import-history-list');
+        const dryBtn = document.getElementById('btn-import-dryrun');
+        const applyBtn = document.getElementById('btn-import-apply');
+
+        if (!dryRun && !confirm('기존 작업일지 기록이 있으면 백업 후 교체합니다. 이력 전체를 적용하시겠습니까?')) {
+          return;
+        }
+        dryBtn.disabled = true;
+        applyBtn.disabled = true;
+        const alignChk = document.getElementById('chk-import-align');
+        const alignToOriginal = alignChk ? alignChk.checked : true;
+        try {
+          let res = await apiFetch('/api/worklog/import-history', {
+            method: 'POST',
+            body: JSON.stringify({ blocks: S.importData.blocks, dryRun, replace: false, alignToOriginal }),
+          });
+          if (res.status === 409 && !dryRun) {
+            const d409 = await res.json().catch(() => ({}));
+            if (!confirm(`기존 작업일지 로그(${d409.existingCount || ''}건)가 있습니다.\n기존 자료를 백업 보관한 뒤 덮어쓰시겠습니까?`)) {
+              dryBtn.disabled = false;
+              applyBtn.disabled = false;
+              return;
+            }
+            res = await apiFetch('/api/worklog/import-history', {
+              method: 'POST',
+              body: JSON.stringify({ blocks: S.importData.blocks, dryRun: false, replace: true, alignToOriginal }),
+            });
+          }
+          const out = await res.json().catch(() => ({}));
+          if (!res.ok || !out.ok) {
+            toast(out.error || '이력 검증/가져오기 실패', 'err');
+            dryBtn.disabled = false;
+            applyBtn.disabled = false;
+            return;
+          }
+          const r = out.report || {};
+          const missTxt = (r.missingDates && r.missingDates.length > 0)
+            ? `누락일 ${r.missingDates.length}일(${r.missingDates.slice(0, 5).join(', ')}${r.missingDates.length > 5 ? '…' : ''})`
+            : '누락일 0일';
+          prevEl.textContent = `${r.blocks}일(${r.dateRange.from}~${r.dateRange.to}), ${missTxt}, 원본 누계 불연속 ${r.mismatches.length}건(전파 ${r.propagatedCount || 0}건)`;
+
+          const alignWrap = document.getElementById('import-align-wrap');
+          const alignLbl = document.getElementById('lbl-import-align');
+          const adjArr = Array.isArray(r.adjustments) ? r.adjustments : [];
+          if (r.mismatches && r.mismatches.length > 0) {
+            alignWrap.style.display = 'inline-flex';
+            alignLbl.textContent = `원본 누계 불연속 ${r.mismatches.length}건 → 원본 누계에 맞춰 보정`;
+          } else {
+            alignWrap.style.display = 'none';
+          }
+
+          const detailItems = [];
+          if (r.missingDates && r.missingDates.length > 0) {
+            detailItems.push(`누락일(${r.missingDates.length}): ${r.missingDates.join(', ')}`);
+          }
+          if (alignToOriginal && adjArr.length > 0) {
+            for (const ad of adjArr.slice(0, 80)) {
+              const signDelta = ad.delta >= 0 ? `+${ad.delta}` : String(ad.delta);
+              detailItems.push(`[보정] ${ad.date} | ${ad.kind} | ${ad.key} | 원본=${ad.original} | 계산=${ad.computedBefore} | 보정=${signDelta}`);
+            }
+          } else {
+            for (const mm of (r.mismatches || []).slice(0, 50)) {
+              detailItems.push(`[불연속] ${mm.date} ${mm.kind} '${mm.key}': 원본=${mm.original}, 앱=${mm.computed}`);
+            }
+          }
+          if (detailItems.length > 0) {
+            histSum.textContent = `상세 리포트 보기 (${detailItems.length}건)`;
+            histList.replaceChildren(...detailItems.map((t) => el('li', { text: t })));
+            histDet.style.display = 'block';
+          } else {
+            histDet.style.display = 'none';
+          }
+
+          dryBtn.disabled = false;
+          applyBtn.disabled = false;
+          if (!dryRun) {
+            document.getElementById('master-modal').classList.remove('open');
+            toast(`${out.written}일 이력 가져오기를 완료했습니다.`, 'ok');
+            S.master = null;
+            await loadDate(r.dateRange.to, true);
+          } else {
+            toast('이력 검증(dryRun)을 완료했습니다.', 'ok');
+          }
+        } catch (err) {
+          toast(`이력 처리 중 오류: ${err.message}`, 'err');
+          dryBtn.disabled = false;
+          applyBtn.disabled = false;
+        }
+      };
+
+      document.getElementById('inp-import-json').onchange = async (e) => {
+        const file = e.target.files && e.target.files[0];
+        const prevEl = document.getElementById('import-preview');
+        const warnDet = document.getElementById('import-warn-details');
+        const warnSum = document.getElementById('import-warn-summary');
+        const warnList = document.getElementById('import-warn-list');
+        const histDet = document.getElementById('import-history-details');
+        const alignWrap = document.getElementById('import-align-wrap');
+        const dryBtn = document.getElementById('btn-import-dryrun');
+        const applyBtn = document.getElementById('btn-import-apply');
+        S.importData = null;
+        S.importIsHistory = false;
+        applyBtn.disabled = true;
+        applyBtn.textContent = '가져오기 적용';
+        dryBtn.style.display = 'none';
+        warnDet.style.display = 'none';
+        histDet.style.display = 'none';
+        alignWrap.style.display = 'none';
+        document.getElementById('chk-import-align').checked = true;
+        if (!file) {
+          prevEl.textContent = '추출된 JSON 파일을 선택하면 날짜·항목 수 요약이 표시됩니다.';
+          return;
+        }
+        try {
+          const parsed = JSON.parse(await file.text());
+          if (parsed && Array.isArray(parsed.blocks)) {
+            S.importData = parsed;
+            S.importIsHistory = true;
+            dryBtn.style.display = '';
+            applyBtn.textContent = '이력 전체 적용(기존 기록 교체)';
+            applyBtn.disabled = false;
+            const warns = Array.isArray(parsed.warnings) ? parsed.warnings : [];
+            if (warns.length > 0) {
+              warnSum.textContent = `추출 경고 ${warns.length}건 보기`;
+              warnList.replaceChildren(...warns.map((w) => el('li', { text: String(w) })));
+              warnDet.style.display = 'block';
+            }
+            await runHistoryImport(true);
+            return;
+          }
+          if (!parsed || !parsed.date) throw new Error('유효한 extract-block/extract-all JSON이 아닙니다.');
+          S.importData = parsed;
+          const qCnt = Object.keys(parsed.quantities || {}).length;
+          const cCnt = Object.keys(parsed.crew || {}).length;
+          const eCnt = Object.keys(parsed.equip || {}).length;
+          const mCnt = Object.keys(parsed.material || {}).length;
+          const warns = Array.isArray(parsed.warnings) ? parsed.warnings : [];
+          prevEl.textContent = `기준일: ${parsed.date} | 공종 ${qCnt} · 인력 ${cCnt} · 장비 ${eCnt} · 자재 ${mCnt} | 경고 ${warns.length}건`;
+          if (warns.length > 0) {
+            warnSum.textContent = `추출 경고 ${warns.length}건 보기`;
+            warnList.replaceChildren(...warns.map((w) => el('li', { text: String(w) })));
+            warnDet.style.display = 'block';
+          }
+          applyBtn.disabled = false;
+        } catch (err) {
+          prevEl.textContent = `JSON 파싱 오류: ${err.message}`;
+        }
+      };
+
+      document.getElementById('btn-import-dryrun').onclick = () => runHistoryImport(true);
+      document.getElementById('chk-import-align').onchange = () => {
+        if (S.importIsHistory && S.importData) runHistoryImport(true);
+      };
+
+      document.getElementById('btn-import-apply').onclick = async () => {
+        if (!S.importData) return;
+        if (S.importIsHistory) {
+          await runHistoryImport(false);
+          return;
+        }
+        const applyBtn = document.getElementById('btn-import-apply');
+        applyBtn.disabled = true;
+        try {
+          let res = await apiFetch('/api/worklog/import', {
+            method: 'POST',
+            body: JSON.stringify(S.importData),
+          });
+          if (res.status === 409) {
+            const d409 = await res.json().catch(() => ({}));
+            if (!confirm(`기존 작업일지 로그(${d409.existingCount || ''}건)가 있습니다.\n기존 자료를 백업 보관한 뒤 덮어쓰시겠습니까?`)) {
+              applyBtn.disabled = false;
+              return;
+            }
+            res = await apiFetch('/api/worklog/import?replace=1', {
+              method: 'POST',
+              body: JSON.stringify(S.importData),
+            });
+          }
+          const out = await res.json().catch(() => ({}));
+          if (!res.ok || !out.ok) {
+            toast(out.error || '가져오기 실패', 'err');
+            applyBtn.disabled = false;
+            return;
+          }
+          document.getElementById('master-modal').classList.remove('open');
+          toast(`${out.date} 기준 이월값·입력값 가져오기를 완료했습니다.`, 'ok');
+          S.master = null;
+          await loadDate(out.date, true);
+        } catch (err) {
+          toast('가져오기 중 오류가 발생했습니다.', 'err');
+          applyBtn.disabled = false;
+        }
+      };
+
+      document.getElementById('btn-theme').onclick = () => {
+        const cur = document.documentElement.getAttribute('data-theme') || 'light';
+        const next = cur === 'dark' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', next);
+        try {
+          localStorage.setItem('theme', next);
+          localStorage.setItem('wd_theme', next);
+        } catch { }
+      };
+
+      document.getElementById('btn-auth').onclick = () => {
+        if (S.isOffice) doLogout();
+        else openLoginModal();
+      };
+      document.getElementById('btn-gate-login').onclick = openLoginModal;
+      document.getElementById('btn-login-close').onclick = () => document.getElementById('login-modal').classList.remove('open');
+      document.getElementById('btn-login-cancel').onclick = () => document.getElementById('login-modal').classList.remove('open');
+      document.getElementById('tab-login-office').onclick = () => setLoginMode('office');
+      document.getElementById('tab-login-admin').onclick = () => setLoginMode('admin');
+      document.getElementById('btn-login-submit').onclick = submitLogin;
+      document.getElementById('inp-login-pw').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') submitLogin();
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+          e.preventDefault();
+          saveCurrentLog();
+        }
+      });
+      window.addEventListener('beforeunload', (e) => {
+        if (S.dirty) {
+          e.preventDefault();
+          e.returnValue = '';
+        }
+      });
+
+      checkAuthAndInit();
+    });
+  </script>
+</body>
+</html>

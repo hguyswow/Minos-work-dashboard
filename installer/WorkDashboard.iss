@@ -1,9 +1,9 @@
 ; Minos Work Dashboard - Inno Setup Script
-; 버전: 1.10.0
+; 버전: 1.11.0
 ; 특징: 관리자 권한 불필요(PrivilegesRequired=lowest), Node 24 내장 동봉, 데이터는 %LOCALAPPDATA%\WorkDashboard에 영구 보존
 
 #define MyAppName "Minos Work Dashboard"
-#define MyAppVersion "1.10.0"
+#define MyAppVersion "1.11.0"
 #define MyAppPublisher "Minos"
 #define MyAppURL "https://github.com/minos"
 #define MyAppExeName "run-launcher.vbs"
@@ -50,6 +50,11 @@ Source: "run-launcher.vbs"; DestDir: "{app}"; Flags: ignoreversion
 
 ; 2. 웹 프론트엔드 에셋 (public/ 전체)
 Source: "..\public\*"; DestDir: "{app}\public"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+; 3. 작업일지 엑셀·인쇄 엔진 (wd-excel) — 업그레이드 시 {app}\wd-excel 만 덮어쓰며 데이터 폴더(%LOCALAPPDATA%\WorkDashboard\worklog\)는 유지됨
+Source: "..\tools\wd-excel\target\release\wd-excel.exe"; DestDir: "{app}\wd-excel"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\tools\wd-excel\template\daily_report_template.xlsx"; DestDir: "{app}\wd-excel"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\tools\wd-excel\mapping.json"; DestDir: "{app}\wd-excel"; Flags: ignoreversion skipifsourcedoesntexist
 
 ; 주의: data.json, config.json, work.db, files/, backup/, _verify_tools 등 개발 및 실데이터 파일은 절대 동봉하지 않음
 

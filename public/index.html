@@ -4521,6 +4521,7 @@ function openUtilModal() {
   const body = el('div', { class: 'util-tiles' },
     tile('🖨️', '일보출력', '일일 보고용 인쇄 / PDF 저장', act(printReport)),
     tile('📝', '공문', '공문 작성 / 출력', act(() => { location.href = withSitePrefix('/gongmun'); })),
+    tile('📒', '작업일지', '일일 작업일지 작성 / 엑셀 출력', act(() => { location.href = withSitePrefix('/worklog'); })),
     ...(S.admin ? [tile('⚠️', '위험성평가', '금일 공종별 위험성평가 AI 생성 · 관리', act(openRiskModal))] : []),
     ...(S.admin ? [tile('📅', '월별계획', '', act(openPlansModal))] : []),
     tile('🗂️', '파일박스', '', act(() => { location.href = '/files'; }))

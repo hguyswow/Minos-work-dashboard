@@ -8,12 +8,12 @@ echo   Minos Work Dashboard - Installer Build Script
 echo ===================================================
 echo.
 
-echo [1/4] Building icon...
+echo [1/5] Building icon...
 node installer\make-icon.js
 if errorlevel 1 goto ERR_ICON
 
 echo.
-echo [2/4] Checking Node.js runtime binary...
+echo [2/5] Checking Node.js runtime binary...
 if not exist "installer\runtime" mkdir "installer\runtime"
 if exist "installer\runtime\node.exe" goto RUNTIME_READY
 if exist "C:\Program Files\nodejs\node.exe" (
@@ -29,7 +29,30 @@ exit /b 1
 echo   -^> Node.js runtime prepared.
 
 echo.
-echo [3/4] Searching for Inno Setup compiler (iscc.exe)...
+echo [3/5] Building wd-excel engine (optional)...
+if not exist "tools\wd-excel\Cargo.toml" goto SKIP_WD_EXCEL
+where.exe cargo >nul 2>&1
+if errorlevel 1 goto NO_CARGO
+cargo build --release --manifest-path tools\wd-excel\Cargo.toml
+if errorlevel 1 goto ERR_WD_EXCEL
+echo   -^> wd-excel.exe built.
+goto AFTER_WD_EXCEL
+
+:NO_CARGO
+echo [WARNING] cargo not found in PATH.
+if exist "tools\wd-excel\target\release\wd-excel.exe" (
+    echo   -^> Using existing prebuilt wd-excel.exe.
+) else (
+    echo [WARNING] 엑셀 엔진 없이 빌드(작업일지 엑셀·인쇄 비활성)
+)
+goto AFTER_WD_EXCEL
+
+:SKIP_WD_EXCEL
+echo [WARNING] tools\wd-excel\Cargo.toml not found. 엑셀 엔진 없이 빌드(작업일지 엑셀·인쇄 비활성)
+
+:AFTER_WD_EXCEL
+echo.
+echo [4/5] Searching for Inno Setup compiler (iscc.exe)...
 set "ISCC="
 if exist "%LOCALAPPDATA%\Programs\Inno Setup 6\iscc.exe" set "ISCC=%LOCALAPPDATA%\Programs\Inno Setup 6\iscc.exe"
 if not "%ISCC%"=="" goto FOUND_ISCC
@@ -58,7 +81,7 @@ exit /b 2
 echo   -^> Found Inno Setup: "%ISCC%"
 
 echo.
-echo [4/4] Compiling WorkDashboard-Setup-1.10.0.exe...
+echo [5/5] Compiling WorkDashboard-Setup-1.11.0.exe...
 if not exist "installer\Output" mkdir "installer\Output"
 
 "%ISCC%" installer\WorkDashboard.iss
@@ -77,4 +100,8 @@ exit /b 1
 
 :ERR_COMPILE
 echo [ERROR] Inno Setup compilation failed.
+exit /b 1
+
+:ERR_WD_EXCEL
+echo [ERROR] Failed to build wd-excel engine.
 exit /b 1

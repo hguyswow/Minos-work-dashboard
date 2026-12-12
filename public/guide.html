@@ -469,6 +469,7 @@
         <li class="toc-item"><a href="#section-8">8. TV 현장 운영 팁 & FAQ</a></li>
         <li class="toc-item"><a href="#section-9">9. 공문 작성, 도장 & 공문리스트</a></li>
         <li class="toc-item"><a href="#section-10">10. 일일 위험성평가 (TBM 일지)</a></li>
+        <li class="toc-item"><a href="#section-11">11. 작업일지 (월별 누적 엑셀 연동)</a></li>
       </ul>
     </nav>
 
@@ -880,6 +881,42 @@
           <li><strong>표 넓이 · 생성 줄수 · 서명란 인원</strong>: 8개 칸(No/장비·도구/유해위험요인/재해형태/상·중·하/감소대책)의 넓이 비율을 숫자로 조절하고, 인쇄에 들어갈 <strong>줄수(2~5)</strong>와 근로자 서명란 인원수(자동 또는 10~30명 직접 선택)를 정합니다. <strong>등록된 위험성평가가 줄수보다 많으면 "등록된 N개 중 M개만 출력됩니다"라는 경고가 뜹니다</strong> — 그만큼 줄수를 늘려야 전부 인쇄됩니다. <span class="badge">넓이/줄수 기본값 복원</span>은 이 항목들만 되돌리고 현장명·제출 문구처럼 따로 입력해 둔 값은 그대로 둡니다.</li>
           <li><strong>미리보기 확대/축소</strong>: 미리보기 위의 <span class="badge">－ / % / ＋ / 기본</span>으로 미리보기만 최대 200%까지 확대할 수 있고(왼쪽 설정 패널 크기는 그대로), 넘치는 부분은 스크롤로 봅니다.</li>
           <li><strong>제출 안내 문구 수정</strong>: 결재란 아래 "* 매일 오전 10시 이전 제출 필수." 문구는 미리보기에서 <strong>더블클릭</strong>하면 직접 수정할 수 있습니다(Enter로 저장, Esc로 취소). 비워 두면 원래 문구로 돌아갑니다.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- 11. 작업일지 -->
+    <section id="section-11" class="section-card">
+      <div class="section-header">
+        <span class="section-num">11</span>
+        <h2>작업일지 (월별 누적 엑셀 연동)</h2>
+      </div>
+      <div class="section-content">
+        <p>매일 작업내용과 공종별 수량·인력·장비·자재 금일 투입량을 기록하고, 월별 누적 엑셀 파일과 엑셀 인쇄 형태 출력물을 생성합니다.</p>
+        <ul>
+          <li><strong>진입 방법</strong>: 대시보드 헤더의 <span class="badge">도구 → 📒 작업일지</span>를 눌러 들어갑니다(사무실 또는 관리자 로그인 필요).</li>
+          <li><strong>입력 화면 두 가지 (<span class="badge">양식형</span> / <span class="badge">카드형</span>)</strong>: 기본 화면은 원본 엑셀 양식 모양 그대로 입력하는 <strong>양식형</strong>이며, 상단 <span class="badge">양식형</span> <span class="badge">카드형</span> 버튼으로 언제든 전환할 수 있습니다(미저장 입력값 유지). 가로 600px 이하 화면에서는 카드형으로 자동 전환되며, 양식형 상단에서는 <span class="badge">−</span> / <span class="badge">100%</span> / <span class="badge">＋</span> / <span class="badge">자동맞춤</span>으로 배율을 조절할 수 있습니다.</li>
+          <li><strong>매일 작성 및 자동 승계</strong>: 상단 날짜 이동(<span class="badge">◀ 전일</span> / 달력 / <span class="badge">다음날 ▶</span> / <span class="badge">오늘</span>)으로 날짜를 고르고 금일 데이터와 금일 작업내용을 입력합니다. <strong>전일 작업내용</strong>은 직전 작업일의 금일 내용이 자동 승계되며, <span class="badge">전일 내용 직접 수정</span>을 체크하면 해당 날짜만 별도로 고칠 수 있습니다(<span class="badge">승계로 되돌리기</span> 지원). 누계와 누계율은 저장된 과거 일지를 기준으로 서버가 자동 계산합니다.</li>
+          <li><strong>날씨 입력 방식 (<span class="badge">수동 입력</span> / <span class="badge">자동 입력</span> / <span class="badge">가져오기</span>)</strong>: 화면의 날씨 입력 방식 선택 상자에서 <strong>수동 입력</strong>(직접 입력), <strong>자동 입력</strong>(날짜를 열었을 때 날씨·최저·최고·강우 4칸이 모두 비어 있으면 자동으로 채움), <strong>가져오기</strong>(<span class="badge">🌤 날씨 가져오기</span> 버튼을 눌렀을 때 채우며, 이미 값이 있으면 덮어쓰기 확인) 중 하나를 고를 수 있습니다. 선택한 방식은 이 브라우저에 기억되며, 대시보드 설정에 현장 위치가 없거나 오프라인 상태이면 필드를 덮어쓰지 않고 안내만 표시합니다.</li>
+          <li><strong>카드형 배치 및 열 수 조절</strong>: 공종(트리 그룹별)·인력·장비·자재 현황이 독립 카드로 배치되며, 모든 카드 폭은 가장 넓은 카드 기준으로 통일됩니다. 카드 우측 선택 상자(<span class="badge">자동 / 1열 / 2열 / 3열 / 4열</span>)로 개별 열 수를 조절하거나, 상단 <span class="badge">전체 열 수</span>로 모든 카드를 한 번에 맞출 수 있습니다(<span class="badge">모두 펴기</span> / <span class="badge">모두 접기</span> / <span class="badge">열 수 기본값으로</span> 지원).</li>
+          <li><strong>저장과 월별 누적 엑셀</strong>: <span class="badge">💾 저장</span>(<span class="badge">Ctrl + S</span>)을 누르면 데이터 폴더의 <span class="badge">worklog/excel/작업일지_YYYY-MM.xlsx</span> 파일이 해당 달 데이터 기준으로 자동 갱신됩니다. 엑셀 프로그램에서 해당 파일을 열어 둔 채 저장하면 상단 배지가 <strong>잠김</strong>으로 표시되며, 엑셀을 닫은 뒤 다시 저장하거나 내려받으면 자동 갱신됩니다. <strong>월별 엑셀 파일을 직접 수정해도 다음 저장 시 대시보드 데이터로 덮어써지므로</strong> 입력은 항상 대시보드에서 진행하세요.</li>
+          <li><strong>인쇄 (<span class="badge">🖨 인쇄</span>)</strong>: 엑셀 인쇄 양식과 동일한 형태로 하루 분량(2쪽)을 바로 인쇄할 수 있습니다.</li>
+          <li><strong>마스터 설정 (관리자 전용, <span class="badge">⚙ 마스터</span>)</strong>: 공사명·서명란과 함께 <strong>수량 트리 편집</strong>(최상위·하위 그룹 및 항목 추가, 이름 변경, <span class="badge">↑</span><span class="badge">↓</span>·<span class="badge">이동…</span>, 단위·설계수량·이월 시작값 수정)과 <strong>인력·장비·자재 항목 관리</strong>(추가, 이름 변경, 순서 이동, <span class="badge">사용 중지</span> / <span class="badge">복원</span>)를 지원합니다. 변경된 구성(예: 가상 구간 <code>○○구간</code>, <code>제1공구</code>, <code>A동</code> 등 추가)은 양식형과 카드형 화면에 즉시 동적으로 반영됩니다.
+            <ul>
+              <li><strong>사용 중지는 삭제가 아닙니다</strong>: <span class="badge">사용 중지</span>를 눌러도 기존 기록과 누계는 보존되며, 값이 기록된 날짜에서는 화면에 계속 표시되고 빈 날짜에서만 숨겨집니다(언제든 <span class="badge">복원</span> 가능).</li>
+              <li><strong>이름 변경</strong>: 항목 이름을 바꾸면 과거 모든 날짜의 기록이 새 이름으로 자동 이관됩니다.</li>
+              <li><strong><span class="badge">엑셀 미반영</span> 배지</strong>: 프로그램의 마스터가 기준이므로, 원본 엑셀 양식에 칸이 없는 새 항목은 화면 입력과 누계 계산에는 정상 반영되지만 엑셀 출력에는 아직 찍히지 않습니다(엑셀 양식 조정은 추후 지원 예정).</li>
+            </ul>
+          </li>
+          <li><strong>원본 엑셀에서 가져오기 (관리자 전용)</strong>: 마지막 1일분(<code>extract-block</code>)과 여러 날이 누적된 <strong>전체 이력</strong>(<code>extract-all</code>) JSON을 지원합니다.
+            <ul>
+              <li><strong>전체 이력 가져오기 절차</strong>: 관리 PC에서 <code>wd-excel extract-all --src &lt;원본.xlsx&gt; --map &lt;mapping.json&gt; --out &lt;json&gt;</code>으로 JSON을 추출한 뒤, 마스터 창의 <strong>원본에서 가져오기</strong>에서 파일을 선택해 요약을 확인하고 먼저 <span class="badge">검증만(dryRun)</span>으로 점검한 다음 <span class="badge">이력 전체 적용(기존 기록 교체)</span>을 실행합니다(단건은 <code>extract-block</code> 사용).</li>
+              <li><strong>백업 및 리포트 읽는 법</strong>: 적용 시 기존 기록은 백업 폴더에 자동 보관된 뒤 교체되며, 이월 시작값은 첫 번째 블록 기준으로 설정됩니다. 리포트에는 <strong>누락일</strong>, <strong>원본 누계 불연속</strong>(처음 어긋난 날과 이후 전파 건수), <strong>전일 작업내용 차이 일수</strong>가 표시됩니다.</li>
+              <li><strong>누계 보정 (<span class="badge">원본 누계에 맞춰 보정</span>)</strong>: 과거 원본에서 이력을 가져올 때 원본 누계와 일일 합계가 어긋나는 지점이 있으면 보정값으로 기록해 이후 누계를 원본 누계에 맞춥니다(원하지 않으면 체크 해제로 리포트만 확인 가능). 보정이 적용된 날짜는 상단 <span class="badge">누계 보정 N건</span> 배지를 눌러 읽기 전용으로 상세 내용을 확인할 수 있으며, 모든 보정 내역은 데이터 폴더의 <span class="badge">worklog/adjust_log.jsonl</span> 파일에 기록됩니다.</li>
+              <li><strong>주의</strong>: 이력 적용은 관리자 전용 기능이며 기존 기록 전체를 교체하므로 적용 전 반드시 <span class="badge">검증만(dryRun)</span>으로 먼저 확인하세요.</li>
+            </ul>
+          </li>
+          <li><strong>문제 해결</strong>: 엑셀 엔진(<span class="badge">wd-excel</span>)이 설치되지 않은 환경에서는 저장·조회는 정상 동작하나 엑셀 내려받기·인쇄 시 <code>501</code> 안내가 표시됩니다. <strong>잠김</strong> 상태가 지속되면 엑셀에서 열린 파일을 닫고 재시도하세요. 단건 가져오기 시 <code>409</code> 안내가 뜨면 기존 일지 백업 후 덮어쓰기를 확인해 주세요.</li>
         </ul>
       </div>
     </section>

@@ -1,6 +1,6 @@
 'use strict';
 // 작업현황 대시보드 서버 (v2) — 외부 패키지 없이 Node.js만으로 동작
-const APP_VERSION = '1.10.0';
+const APP_VERSION = '1.11.0';
 if (process.env.WD_SITE_CHILD !== '1') {
   require('./gateway.js');
   return;
@@ -15,6 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const os = require('os');
+const { execFile } = require('child_process');
 let DatabaseSync = null;
 try {
   DatabaseSync = require('node:sqlite').DatabaseSync;
@@ -59,6 +60,16 @@ const RISK_STAMPS_FILE = path.join(BASE_DATA_DIR, 'risk-stamps.json');
 const RISK_STAMP_MAX_BYTES = 1 * 1024 * 1024; // 1MB
 const RISK_PHOTO_DIR = path.join(BASE_DATA_DIR, 'risk-photos'); // WD-126: TBM 사진대지(일자별 사진 최대 6장, dayrep doc2.js 2x3 그리드 모델 참고)
 const RISK_PHOTO_MAX_BYTES = 3 * 1024 * 1024; // 3MB (클라이언트에서 리사이즈 후 업로드)
+const WORKLOG_DIR = path.join(BASE_DATA_DIR, 'worklog');
+const WORKLOG_MASTER_FILE = path.join(WORKLOG_DIR, 'master.json');
+const WORKLOG_LOGS_DIR = path.join(WORKLOG_DIR, 'logs');
+const WORKLOG_EXCEL_DIR = path.join(WORKLOG_DIR, 'excel');
+const WORKLOG_DIRTY_FILE = path.join(WORKLOG_EXCEL_DIR, '.dirty.json');
+const WORKLOG_ADJUST_LOG_FILE = path.join(WORKLOG_DIR, 'adjust_log.jsonl');
+const WORKLOG_MAX_BODY_BYTES = 256 * 1024; // 256KB
+const WORKLOG_LINE_MAX_LEN = 200;
+const WORKLOG_PREV_MAX_LINES = 7;
+const WORKLOG_TODAY_MAX_LINES = 8;
 const AI_PROVIDERS = new Set(['gemini', 'deepseek', 'lmstudio', 'opencode', 'custom']);
 
 // 모델명·주소는 사용자가 바꿀 수 있는 제안값임 (WD-82)
@@ -106,7 +117,9 @@ const DEFAULT_PASSWORD = '0000';
 const DEFAULT_OFFICE_PASSWORD = '0000';
 
 const WEATHER_API_BASE = process.env.WD_WEATHER_API_BASE || process.env.WEATHER_API_BASE || 'https://api.open-meteo.com/v1/forecast';
+const WEATHER_ARCHIVE_API_BASE = process.env.WD_WEATHER_ARCHIVE_API_BASE || 'https://archive-api.open-meteo.com/v1/archive';
 const GEOCODE_API_BASE = process.env.GEOCODE_API_BASE || 'https://geocoding-api.open-meteo.com/v1/search';
+const worklogWeatherCache = new Map();
 
 const pad = (n) => String(n).padStart(2, '0');
 const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -2658,6 +2671,2567 @@ function readBody(req, limit = 1e6) {
 }
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.ico': 'image/x-icon', '.png': 'image/png' };
 
+// ============================================================================
+// 작업일지 (WD-147) 백엔드: 저장소·순수 누계/승계 계산·월별 엑셀 동기화·인쇄 HTML
+// ============================================================================
+let _cachedXlsxLib = null;
+function getXlsxLib() {
+  if (!_cachedXlsxLib) {
+    _cachedXlsxLib = require(path.join(__dirname, 'public', 'vendor', 'xlsx', 'xlsx.full.min.js'));
+  }
+  return _cachedXlsxLib;
+}
+
+function roundWorklog6(v) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return 0;
+  const r = Math.round(v * 1e6) / 1e6;
+  return Object.is(r, -0) ? 0 : r;
+}
+
+function parseWorklogNum(raw, warnings, label) {
+  if (raw === undefined || raw === null || raw === '') return 0;
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw)) {
+      if (warnings) warnings.push(`비정상 숫자(${label}) → 0 처리`);
+      return 0;
+    }
+    if (raw < 0 && warnings) warnings.push(`음수 입력(${label}: ${raw})`);
+    return roundWorklog6(raw);
+  }
+  if (typeof raw === 'string') {
+    const t = raw.trim();
+    if (!t) return 0;
+    const n = Number(t);
+    if (!Number.isFinite(n)) {
+      if (warnings) warnings.push(`숫자가 아닌 값(${label}: '${t}') → 0 처리`);
+      return 0;
+    }
+    if (n < 0 && warnings) warnings.push(`음수 입력(${label}: ${n})`);
+    return roundWorklog6(n);
+  }
+  if (warnings) warnings.push(`잘못된 값 형식(${label}) → 0 처리`);
+  return 0;
+}
+
+function isValidWorklogDate(str) {
+  if (typeof str !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(str)) return false;
+  const [y, m, d] = str.split('-').map(Number);
+  if (y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && (dt.getUTCMonth() + 1) === m && dt.getUTCDate() === d;
+}
+
+function isValidWorklogMonth(str) {
+  if (typeof str !== 'string' || !/^\d{4}-\d{2}$/.test(str)) return false;
+  const [y, m] = str.split('-').map(Number);
+  return y >= 1900 && y <= 2100 && m >= 1 && m <= 12;
+}
+
+function safeJoinWorklog(baseDir, relName) {
+  const baseResolved = path.resolve(baseDir);
+  const target = path.resolve(baseResolved, relName);
+  if (!target.startsWith(baseResolved + path.sep)) return null;
+  return target;
+}
+
+function writeJsonAtomicSync(filePath, obj) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString('hex')}`;
+  fs.writeFileSync(tmpPath, JSON.stringify(obj, null, 2), 'utf8');
+  try {
+    fs.renameSync(tmpPath, filePath);
+  } catch (e) {
+    try { fs.unlinkSync(tmpPath); } catch { }
+    throw e;
+  }
+}
+
+function resolveWdExcelPaths() {
+  let exePath = null;
+  const envExe = process.env.WD_EXCEL_EXE;
+  if (typeof envExe === 'string' && envExe.trim() !== '') {
+    const p = path.resolve(envExe.trim());
+    exePath = fs.existsSync(p) ? p : null;
+  } else {
+    const candidates = [
+      path.join(__dirname, 'wd-excel', 'wd-excel.exe'),
+      path.join(__dirname, 'tools', 'wd-excel', 'target', 'release', 'wd-excel.exe'),
+    ];
+    exePath = candidates.find((c) => fs.existsSync(c)) || null;
+  }
+
+  let tplPath = null;
+  let mapPath = null;
+  const envDir = process.env.WD_EXCEL_DIR;
+  if (typeof envDir === 'string' && envDir.trim() !== '') {
+    const d = path.resolve(envDir.trim());
+    const t = path.join(d, 'daily_report_template.xlsx');
+    const m = path.join(d, 'mapping.json');
+    if (fs.existsSync(t)) tplPath = t;
+    if (fs.existsSync(m)) mapPath = m;
+  } else {
+    const appDir = path.join(__dirname, 'wd-excel');
+    const repoDir = path.join(__dirname, 'tools', 'wd-excel');
+    const tplCandidates = [
+      path.join(appDir, 'daily_report_template.xlsx'),
+      path.join(repoDir, 'template', 'daily_report_template.xlsx'),
+    ];
+    const mapCandidates = [
+      path.join(appDir, 'mapping.json'),
+      path.join(repoDir, 'mapping.json'),
+    ];
+    tplPath = tplCandidates.find((c) => fs.existsSync(c)) || null;
+    mapPath = mapCandidates.find((c) => fs.existsSync(c)) || null;
+  }
+
+  return { exePath, tplPath, mapPath };
+}
+
+function ensureWorklogMaster() {
+  if (fs.existsSync(WORKLOG_MASTER_FILE)) {
+    const raw = fs.readFileSync(WORKLOG_MASTER_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    return migrateWorklogMasterV2(parsed, true);
+  }
+
+  const { tplPath, mapPath } = resolveWdExcelPaths();
+  const fallbackMap = path.join(__dirname, 'tools', 'wd-excel', 'mapping.json');
+  const finalMapPath = mapPath || (fs.existsSync(fallbackMap) ? fallbackMap : null);
+  if (!finalMapPath) {
+    throw new Error('작업일지 매핑 파일(mapping.json)을 찾을 수 없습니다.');
+  }
+  const mapCfg = JSON.parse(fs.readFileSync(finalMapPath, 'utf8'));
+
+  let ws = null;
+  if (tplPath && fs.existsSync(tplPath)) {
+    try {
+      const XLSX = getXlsxLib();
+      const wb = XLSX.read(fs.readFileSync(tplPath), { type: 'buffer' });
+      ws = wb.Sheets['작업일보'] || wb.Sheets[wb.SheetNames[0]] || null;
+    } catch { }
+  }
+
+  // 설계수량·단위 주소 규칙 (tools/wd-excel/src/extract_block.rs 와 동일 규칙 교차 참조):
+  // - quantities: prevCell 열 'I' → unit='F{row}', designQty='G{row}'; 열 'Y' → unit='V{row}', designQty='W{row}'
+  // - material:   prevCell 열 'G' → unit='E{row}'; 열 'W' → unit='U{row}'
+  const sections = Object.keys(mapCfg.sections || {});
+  const quantities = [];
+  const openingQuantities = {};
+  for (const [key, pair] of Object.entries(mapCfg.quantities || {})) {
+    const parts = key.split('_');
+    const section = parts.length > 1 ? parts[0] : '';
+    const name = parts.length > 1 ? parts.slice(1).join('_') : key;
+    let unit = '';
+    let designQty = 0;
+    if (ws && pair && pair.prevCell) {
+      const m = String(pair.prevCell).match(/^([A-Z]+)(\d+)$/i);
+      if (m) {
+        const col = m[1].toUpperCase();
+        const row = m[2];
+        const unitCol = col === 'I' ? 'F' : (col === 'Y' ? 'V' : '');
+        const qtyCol = col === 'I' ? 'G' : (col === 'Y' ? 'W' : '');
+        if (unitCol && ws[unitCol + row]) unit = String(ws[unitCol + row].v ?? '').trim();
+        if (qtyCol && ws[qtyCol + row]) {
+          const qv = Number(ws[qtyCol + row].v);
+          if (Number.isFinite(qv)) designQty = roundWorklog6(qv);
+        }
+      }
+    }
+    quantities.push({ key, section, name, unit, designQty });
+    openingQuantities[key] = 0;
+  }
+
+  const crew = Object.keys(mapCfg.crew || {});
+  const openingCrew = {};
+  for (const c of crew) openingCrew[c] = 0;
+
+  const equip = Object.keys(mapCfg.equip || {});
+  const openingEquip = {};
+  for (const e of equip) openingEquip[e] = 0;
+
+  const material = [];
+  const openingMaterial = {};
+  for (const [name, pair] of Object.entries(mapCfg.material || {})) {
+    let unit = '';
+    if (ws && pair && pair.prevCell) {
+      const m = String(pair.prevCell).match(/^([A-Z]+)(\d+)$/i);
+      if (m) {
+        const col = m[1].toUpperCase();
+        const row = m[2];
+        const unitCol = col === 'G' ? 'E' : (col === 'W' ? 'U' : '');
+        if (unitCol && ws[unitCol + row]) unit = String(ws[unitCol + row].v ?? '').trim();
+      }
+    }
+    material.push({ name, unit });
+    openingMaterial[name] = 0;
+  }
+
+  const master = {
+    projectName: '',
+    startDate: null,
+    sections,
+    quantities,
+    crew,
+    equip,
+    material,
+    opening: {
+      quantities: openingQuantities,
+      crew: openingCrew,
+      equip: openingEquip,
+      material: openingMaterial,
+    },
+    signLeft: '',
+    signRight: '',
+    updatedAt: new Date().toISOString(),
+  };
+  return migrateWorklogMasterV2(master, false);
+}
+
+function normalizeWorklogLabel(s) {
+  return String(s ?? '').replace(/[\r\n]+/g, '').trim().replace(/\s+/g, ' ');
+}
+
+function collectQtreeLeafKeys(nodes, out = []) {
+  if (!Array.isArray(nodes)) return out;
+  for (const n of nodes) {
+    if (!n || typeof n !== 'object') continue;
+    if (typeof n.key === 'string') {
+      out.push(n.key);
+    } else if (Array.isArray(n.children)) {
+      collectQtreeLeafKeys(n.children, out);
+    }
+  }
+  return out;
+}
+
+function validateQtreeMatchesQuantities(qtree, quantities) {
+  if (!Array.isArray(qtree) || !Array.isArray(quantities)) return { ok: false, reason: 'not array' };
+  const treeKeys = collectQtreeLeafKeys(qtree);
+  if (treeKeys.length !== quantities.length) {
+    return { ok: false, reason: `length mismatch (${treeKeys.length} vs ${quantities.length})` };
+  }
+  const seen = new Set();
+  for (let i = 0; i < treeKeys.length; i++) {
+    if (seen.has(treeKeys[i])) return { ok: false, reason: `duplicate key ${treeKeys[i]}` };
+    seen.add(treeKeys[i]);
+    if (treeKeys[i] !== quantities[i].key) {
+      return { ok: false, reason: `order mismatch at ${i}` };
+    }
+  }
+  return { ok: true };
+}
+
+function buildFallbackQtreeFromSections(quantities) {
+  let seq = 1;
+  const groupsBySec = new Map();
+  const qtree = [];
+  for (const q of quantities) {
+    const sec = normalizeWorklogLabel(q.section) || '기타';
+    if (!groupsBySec.has(sec)) {
+      const grp = { id: `g-${seq++}`, label: sec, children: [] };
+      groupsBySec.set(sec, grp);
+      qtree.push(grp);
+    }
+    groupsBySec.get(sec).children.push({ key: q.key });
+  }
+  return { qtree, leafLabels: new Map(), topSections: new Map() };
+}
+
+function buildQtreeFromTemplate(quantities) {
+  const { tplPath, mapPath } = resolveWdExcelPaths();
+  const fallbackMap = path.join(__dirname, 'tools', 'wd-excel', 'mapping.json');
+  const finalMapPath = mapPath || (fs.existsSync(fallbackMap) ? fallbackMap : null);
+  const fallbackTpl = path.join(__dirname, 'tools', 'wd-excel', 'template', 'daily_report_template.xlsx');
+  const finalTplPath = tplPath || (fs.existsSync(fallbackTpl) ? fallbackTpl : null);
+  if (!finalMapPath || !finalTplPath || !fs.existsSync(finalMapPath) || !fs.existsSync(finalTplPath)) {
+    return null;
+  }
+  try {
+    const mapCfg = JSON.parse(fs.readFileSync(finalMapPath, 'utf8'));
+    const XLSX = getXlsxLib();
+    const wb = XLSX.read(fs.readFileSync(finalTplPath), { type: 'buffer' });
+    const ws = wb.Sheets['작업일보'] || wb.Sheets[wb.SheetNames[0]] || null;
+    if (!ws) return null;
+
+    const merges = ws['!merges'] || [];
+    const rowspanGroups = merges
+      .filter((m) => m.e.r > m.s.r)
+      .map((m) => {
+        const cell = ws[XLSX.utils.encode_cell(m.s)];
+        const rawV = cell && cell.v !== undefined ? String(cell.v) : '';
+        const label = normalizeWorklogLabel(rawV);
+        return { sr: m.s.r + 1, er: m.e.r + 1, sc: m.s.c + 1, ec: m.e.c + 1, label };
+      })
+      .filter((g) => g.label.length > 0);
+
+    let seq = 1;
+    const root = [];
+    const leafLabels = new Map();
+    const topSections = new Map();
+
+    const ensureGroupChild = (parentChildren, label) => {
+      const last = parentChildren[parentChildren.length - 1];
+      if (last && !last.key && last.label === label) return last;
+      const existing = parentChildren.find((c) => !c.key && c.label === label);
+      if (existing) return existing;
+      const grp = { id: `g-${seq++}`, label, children: [] };
+      parentChildren.push(grp);
+      return grp;
+    };
+
+    for (const q of quantities) {
+      const pair = mapCfg.quantities && mapCfg.quantities[q.key];
+      const m = pair && pair.prevCell ? String(pair.prevCell).match(/^([A-Z]+)(\d+)$/i) : null;
+      if (!m) return null;
+      const colLetter = m[1].toUpperCase();
+      const row = Number(m[2]);
+      const isLeft = colLetter === 'I';
+      const minC = isLeft ? 1 : 17;
+      const maxC = isLeft ? 5 : 21; // A..E 또는 Q..U
+
+      const rowGroups = rowspanGroups
+        .filter((g) => g.sr <= row && row <= g.er && g.sc >= minC && g.sc <= maxC)
+        .sort((a, b) => a.sc - b.sc);
+
+      let curChildren = root;
+      let topLabel = '';
+      let maxGroupEndCol = minC - 1;
+      for (const g of rowGroups) {
+        if (!topLabel) topLabel = g.label;
+        const node = ensureGroupChild(curChildren, g.label);
+        curChildren = node.children;
+        if (g.ec > maxGroupEndCol) maxGroupEndCol = g.ec;
+      }
+
+      // 리프 셀 텍스트 읽기 (그룹 열 바로 다음 열의 값)
+      let leafLbl = '';
+      for (let c = maxGroupEndCol + 1; c <= maxC; c++) {
+        const addr = XLSX.utils.encode_cell({ r: row - 1, c: c - 1 });
+        const cell = ws[addr];
+        if (cell && cell.v !== undefined && String(cell.v).trim() !== '') {
+          leafLbl = normalizeWorklogLabel(cell.v);
+          break;
+        }
+      }
+      if (!leafLbl) leafLbl = q.label || q.name || q.key;
+      curChildren.push({ key: q.key });
+      leafLabels.set(q.key, leafLbl);
+      if (topLabel) topSections.set(q.key, topLabel);
+    }
+    return { qtree: root, leafLabels, topSections };
+  } catch {
+    return null;
+  }
+}
+
+function buildSectionNodesFromQtree(sections, qtree) {
+  const out = {};
+  const findByLabel = (nodes, target) => {
+    for (const n of nodes) {
+      if (!n || n.key) continue;
+      if (n.label === target) return n.id;
+      if (Array.isArray(n.children)) {
+        const sub = findByLabel(n.children, target);
+        if (sub) return sub;
+      }
+    }
+    return null;
+  };
+  for (const sec of (sections || [])) {
+    const id = findByLabel(qtree, sec);
+    if (id) out[sec] = id;
+  }
+  return out;
+}
+
+function pruneWorklogBackups(keepCount = 20) {
+  try {
+    if (!fs.existsSync(WORKLOG_DIR)) return;
+    const dirs = fs.readdirSync(WORKLOG_DIR, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && d.name.startsWith('backup_'))
+      .map((d) => d.name)
+      .sort();
+    if (dirs.length <= keepCount) return;
+    const toRemove = dirs.slice(0, dirs.length - keepCount);
+    for (const name of toRemove) {
+      try { fs.rmSync(path.join(WORKLOG_DIR, name), { recursive: true, force: true }); } catch { }
+    }
+  } catch { }
+}
+
+function backupMasterBeforeEdit(tag = '') {
+  if (!fs.existsSync(WORKLOG_MASTER_FILE)) return null;
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const suffix = tag ? tag : crypto.randomBytes(2).toString('hex');
+  const backupDir = path.join(WORKLOG_DIR, `backup_${stamp}_${suffix}`);
+  fs.mkdirSync(backupDir, { recursive: true });
+  fs.copyFileSync(WORKLOG_MASTER_FILE, path.join(backupDir, 'master.json'));
+  pruneWorklogBackups(20);
+  return backupDir;
+}
+
+function migrateWorklogMasterV2(master, allowBackup = true) {
+  if (!master || typeof master !== 'object') return master;
+  const qArr = Array.isArray(master.quantities) ? master.quantities : [];
+  const validTree = validateQtreeMatchesQuantities(master.qtree, qArr);
+  let changed = false;
+
+  if (!validTree.ok) {
+    if (allowBackup && fs.existsSync(WORKLOG_MASTER_FILE)) {
+      backupMasterBeforeEdit('pre-tree');
+    }
+    let built = buildQtreeFromTemplate(qArr);
+    let check = built ? validateQtreeMatchesQuantities(built.qtree, qArr) : { ok: false };
+    if (!check.ok) {
+      console.warn('[worklog] 템플릿 트리 추출 폴백:', check.reason || 'template unavailable');
+      built = buildFallbackQtreeFromSections(qArr);
+    }
+    master.qtree = built.qtree;
+    for (const q of qArr) {
+      if (!q.label) {
+        q.label = built.leafLabels.get(q.key) || q.name;
+      }
+      if (!q.section && built.topSections.has(q.key)) {
+        q.section = built.topSections.get(q.key);
+      }
+    }
+    changed = true;
+  }
+
+  if (!master.sectionNodes || typeof master.sectionNodes !== 'object') {
+    master.sectionNodes = buildSectionNodesFromQtree(master.sections, master.qtree);
+    changed = true;
+  }
+  if (!master.retired || typeof master.retired !== 'object') {
+    master.retired = { quantities: [], crew: [], equip: [], material: [] };
+    changed = true;
+  } else {
+    for (const k of ['quantities', 'crew', 'equip', 'material']) {
+      if (!Array.isArray(master.retired[k])) {
+        master.retired[k] = [];
+        changed = true;
+      }
+    }
+  }
+  if (changed || !fs.existsSync(WORKLOG_MASTER_FILE)) {
+    writeJsonAtomicSync(WORKLOG_MASTER_FILE, master);
+  }
+  return master;
+}
+
+function computeExcelUnmapped(master) {
+  const out = { quantities: [], crew: [], equip: [], material: [] };
+  const { mapPath } = resolveWdExcelPaths();
+  const fallbackMap = path.join(__dirname, 'tools', 'wd-excel', 'mapping.json');
+  const finalMapPath = mapPath || (fs.existsSync(fallbackMap) ? fallbackMap : null);
+  if (!finalMapPath || !fs.existsSync(finalMapPath)) return out;
+  try {
+    const mapCfg = JSON.parse(fs.readFileSync(finalMapPath, 'utf8'));
+    const ret = (master && master.retired) || {};
+    const retQ = new Set(ret.quantities || []);
+    const retC = new Set(ret.crew || []);
+    const retE = new Set(ret.equip || []);
+    const retM = new Set(ret.material || []);
+    const mapQ = new Set(Object.keys(mapCfg.quantities || {}));
+    const mapC = new Set(Object.keys(mapCfg.crew || {}));
+    const mapE = new Set(Object.keys(mapCfg.equip || {}));
+    const mapM = new Set(Object.keys(mapCfg.material || {}));
+
+    for (const q of (master.quantities || [])) {
+      if (!retQ.has(q.key) && !mapQ.has(q.key)) out.quantities.push(q.key);
+    }
+    for (const c of (master.crew || [])) {
+      if (!retC.has(c) && !mapC.has(c)) out.crew.push(c);
+    }
+    for (const e of (master.equip || [])) {
+      if (!retE.has(e) && !mapE.has(e)) out.equip.push(e);
+    }
+    for (const m of (master.material || [])) {
+      if (!retM.has(m.name) && !mapM.has(m.name)) out.material.push(m.name);
+    }
+  } catch { }
+  return out;
+}
+
+function loadAllWorklogLogsMap() {
+  const map = new Map();
+  if (!fs.existsSync(WORKLOG_LOGS_DIR)) return map;
+  const files = fs.readdirSync(WORKLOG_LOGS_DIR)
+    .filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f))
+    .sort();
+  for (const f of files) {
+    const dateStr = f.slice(0, 10);
+    try {
+      const obj = JSON.parse(fs.readFileSync(path.join(WORKLOG_LOGS_DIR, f), 'utf8'));
+      if (obj && typeof obj === 'object') {
+        map.set(dateStr, obj);
+      }
+    } catch { }
+  }
+  return map;
+}
+
+function normalizeWorkLinesObj(rawObj, sections) {
+  const out = {};
+  for (const sec of sections) {
+    const arr = rawObj && Array.isArray(rawObj[sec]) ? rawObj[sec] : [];
+    out[sec] = arr.map((x) => String(x ?? ''));
+  }
+  return out;
+}
+
+// 순수 함수: 전일 작업 내용 계산 (workPrevOverride 우선, 없으면 date < targetDate 중 가장 최근 로그의 workToday)
+function computeWorkPrev(dateStr, logsMap, master) {
+  const sections = master.sections || [];
+  const targetLog = logsMap.get(dateStr);
+  if (targetLog && targetLog.workPrevOverride && typeof targetLog.workPrevOverride === 'object') {
+    return normalizeWorkLinesObj(targetLog.workPrevOverride, sections);
+  }
+  let prevDate = null;
+  for (const d of logsMap.keys()) {
+    if (d < dateStr && (!prevDate || d > prevDate)) {
+      prevDate = d;
+    }
+  }
+  if (!prevDate) return normalizeWorkLinesObj({}, sections);
+  const prevLog = logsMap.get(prevDate);
+  return normalizeWorkLinesObj(prevLog ? prevLog.workToday : {}, sections);
+}
+
+// 순수 함수: 지정 날짜의 전일까지 누계, 금일, 누계, 누계율 및 승계 전일 내용 계산
+function computeWorklogForDate(dateStr, logsMap, master) {
+  const workPrev = computeWorkPrev(dateStr, logsMap, master);
+  const targetLog = logsMap.get(dateStr) || null;
+  const opening = master.opening || {};
+
+  const prevDates = [];
+  for (const d of logsMap.keys()) {
+    if (d < dateStr) prevDates.push(d);
+  }
+
+  const quantities = {};
+  for (const q of (master.quantities || [])) {
+    const key = q.key;
+    let prevCum = parseWorklogNum(opening.quantities && opening.quantities[key]);
+    for (const pd of prevDates) {
+      const pl = logsMap.get(pd);
+      prevCum = roundWorklog6(
+        prevCum
+        + parseWorklogNum(pl && pl.quantities && pl.quantities[key])
+        + parseWorklogNum(pl && pl.prevAdjust && pl.prevAdjust.quantities && pl.prevAdjust.quantities[key])
+      );
+    }
+    prevCum = roundWorklog6(prevCum + parseWorklogNum(targetLog && targetLog.prevAdjust && targetLog.prevAdjust.quantities && targetLog.prevAdjust.quantities[key]));
+    const today = parseWorklogNum(targetLog && targetLog.quantities && targetLog.quantities[key]);
+    const cum = roundWorklog6(prevCum + today);
+    const designQty = parseWorklogNum(q.designQty);
+    const rate = designQty > 0 ? roundWorklog6(cum / designQty) : 0;
+    quantities[key] = { prevCum, today, cum, rate };
+  }
+
+  const crew = {};
+  for (const name of (master.crew || [])) {
+    let prev = parseWorklogNum(opening.crew && opening.crew[name]);
+    for (const pd of prevDates) {
+      const pl = logsMap.get(pd);
+      prev = roundWorklog6(
+        prev
+        + parseWorklogNum(pl && pl.crew && pl.crew[name])
+        + parseWorklogNum(pl && pl.prevAdjust && pl.prevAdjust.crew && pl.prevAdjust.crew[name])
+      );
+    }
+    prev = roundWorklog6(prev + parseWorklogNum(targetLog && targetLog.prevAdjust && targetLog.prevAdjust.crew && targetLog.prevAdjust.crew[name]));
+    const today = parseWorklogNum(targetLog && targetLog.crew && targetLog.crew[name]);
+    crew[name] = { prev, today, cum: roundWorklog6(prev + today) };
+  }
+
+  const equip = {};
+  for (const name of (master.equip || [])) {
+    let prev = parseWorklogNum(opening.equip && opening.equip[name]);
+    for (const pd of prevDates) {
+      const pl = logsMap.get(pd);
+      prev = roundWorklog6(
+        prev
+        + parseWorklogNum(pl && pl.equip && pl.equip[name])
+        + parseWorklogNum(pl && pl.prevAdjust && pl.prevAdjust.equip && pl.prevAdjust.equip[name])
+      );
+    }
+    prev = roundWorklog6(prev + parseWorklogNum(targetLog && targetLog.prevAdjust && targetLog.prevAdjust.equip && targetLog.prevAdjust.equip[name]));
+    const today = parseWorklogNum(targetLog && targetLog.equip && targetLog.equip[name]);
+    equip[name] = { prev, today, cum: roundWorklog6(prev + today) };
+  }
+
+  const material = {};
+  for (const m of (master.material || [])) {
+    const name = m.name;
+    let prevCum = parseWorklogNum(opening.material && opening.material[name]);
+    for (const pd of prevDates) {
+      const pl = logsMap.get(pd);
+      prevCum = roundWorklog6(
+        prevCum
+        + parseWorklogNum(pl && pl.material && pl.material[name])
+        + parseWorklogNum(pl && pl.prevAdjust && pl.prevAdjust.material && pl.prevAdjust.material[name])
+      );
+    }
+    prevCum = roundWorklog6(prevCum + parseWorklogNum(targetLog && targetLog.prevAdjust && targetLog.prevAdjust.material && targetLog.prevAdjust.material[name]));
+    const today = parseWorklogNum(targetLog && targetLog.material && targetLog.material[name]);
+    material[name] = { prevCum, today, cum: roundWorklog6(prevCum + today) };
+  }
+
+  return { workPrev, quantities, crew, equip, material };
+}
+
+function buildWdExcelDayPayload(dateStr, logObj, computed, master) {
+  const lg = logObj || {};
+  const sections = master.sections || [];
+  const qMap = {};
+  for (const [k, v] of Object.entries(computed.quantities || {})) {
+    if (v.prevCum !== 0 || v.today !== 0) {
+      qMap[k] = { prevCum: v.prevCum, today: v.today };
+    }
+  }
+  const cMap = {};
+  for (const [k, v] of Object.entries(computed.crew || {})) {
+    if (v.prev !== 0 || v.today !== 0) {
+      cMap[k] = { prev: v.prev, today: v.today };
+    }
+  }
+  const eMap = {};
+  for (const [k, v] of Object.entries(computed.equip || {})) {
+    if (v.prev !== 0 || v.today !== 0) {
+      eMap[k] = { prev: v.prev, today: v.today };
+    }
+  }
+  const mMap = {};
+  for (const [k, v] of Object.entries(computed.material || {})) {
+    if (v.prevCum !== 0 || v.today !== 0) {
+      mMap[k] = { prevCum: v.prevCum, today: v.today };
+    }
+  }
+  const payload = {
+    date: dateStr,
+    projectName: master.projectName || '',
+    weather: lg.weather || '',
+    tempMin: lg.tempMin ?? null,
+    tempMax: lg.tempMax ?? null,
+    rain: lg.rain ?? null,
+    progress: lg.progress || {},
+    workPrev: computed.workPrev || normalizeWorkLinesObj({}, sections),
+    workToday: normalizeWorkLinesObj(lg.workToday || {}, sections),
+    quantities: qMap,
+    crew: cMap,
+    equip: eMap,
+    material: mMap,
+  };
+  if (master.signLeft) payload.signLeft = master.signLeft;
+  if (master.signRight) payload.signRight = master.signRight;
+  return payload;
+}
+
+function runWdExcelCli(args, timeoutMs = 30000) {
+  const { exePath } = resolveWdExcelPaths();
+  if (!exePath) {
+    const err = new Error('엑셀/인쇄 엔진(wd-excel)이 설치되지 않았습니다.');
+    err.code = 'WD_EXCEL_MISSING';
+    return Promise.reject(err);
+  }
+  return new Promise((resolve, reject) => {
+    execFile(exePath, args, { timeout: timeoutMs, maxBuffer: 2 * 1024 * 1024 }, (err, stdout, stderr) => {
+      const warnLines = String(stderr || '')
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.startsWith('경고:'))
+        .map((l) => l.replace(/^경고:\s*/, ''));
+      if (err) {
+        const msg = (stderr || err.message || 'wd-excel 실행 실패').trim();
+        const e = new Error(msg);
+        e.code = err.killed ? 'WD_EXCEL_TIMEOUT' : 'WD_EXCEL_FAILED';
+        e.warnings = warnLines;
+        return reject(e);
+      }
+      resolve({ stdout: String(stdout || ''), stderr: String(stderr || ''), warnings: warnLines });
+    });
+  });
+}
+
+function readWorklogDirtyState() {
+  try {
+    if (fs.existsSync(WORKLOG_DIRTY_FILE)) {
+      const obj = JSON.parse(fs.readFileSync(WORKLOG_DIRTY_FILE, 'utf8'));
+      return {
+        dirtyMonths: Array.isArray(obj.dirtyMonths) ? obj.dirtyMonths.filter(isValidWorklogMonth) : [],
+        state: obj.state || 'ok',
+        lastSyncAt: obj.lastSyncAt || null,
+        lastError: obj.lastError || null,
+      };
+    }
+  } catch { }
+  return { dirtyMonths: [], state: 'ok', lastSyncAt: null, lastError: null };
+}
+
+function writeWorklogDirtyState(st) {
+  writeJsonAtomicSync(WORKLOG_DIRTY_FILE, st);
+}
+
+function markWorklogDirtyFromMonth(editedYm, logsMap) {
+  const monthsSet = new Set(readWorklogDirtyState().dirtyMonths);
+  if (editedYm && isValidWorklogMonth(editedYm)) monthsSet.add(editedYm);
+  for (const d of logsMap.keys()) {
+    const ym = d.slice(0, 7);
+    if (!editedYm || ym >= editedYm) monthsSet.add(ym);
+  }
+  const dirtyMonths = Array.from(monthsSet).sort();
+  const prev = readWorklogDirtyState();
+  writeWorklogDirtyState({
+    dirtyMonths,
+    state: dirtyMonths.length ? 'pending' : 'ok',
+    lastSyncAt: prev.lastSyncAt,
+    lastError: prev.lastError,
+  });
+  return dirtyMonths;
+}
+
+function sleepSync(ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { /* short backoff */ }
+}
+
+function renameWithLockRetry(srcPath, dstPath) {
+  let lastErr = null;
+  for (let i = 0; i < 3; i++) {
+    try {
+      fs.renameSync(srcPath, dstPath);
+      return;
+    } catch (e) {
+      lastErr = e;
+      if (e && (e.code === 'EBUSY' || e.code === 'EPERM' || e.code === 'EACCES') && i < 2) {
+        sleepSync(120);
+        continue;
+      }
+      throw e;
+    }
+  }
+  throw lastErr;
+}
+
+async function syncWorklogMonthExcel(ym) {
+  if (!isValidWorklogMonth(ym)) {
+    throw new Error(`잘못된 월 형식: ${ym}`);
+  }
+  const { exePath, tplPath, mapPath } = resolveWdExcelPaths();
+  const dirty = readWorklogDirtyState();
+  if (!exePath || !tplPath || !mapPath) {
+    return {
+      state: 'disabled',
+      month: ym,
+      dirtyMonths: dirty.dirtyMonths,
+      reason: 'wd-excel 미설치',
+      lastSyncAt: dirty.lastSyncAt,
+    };
+  }
+
+  const master = ensureWorklogMaster();
+  const logsMap = loadAllWorklogLogsMap();
+  const monthDates = Array.from(logsMap.keys()).filter((d) => d.startsWith(ym + '-')).sort();
+  const excelOutPath = safeJoinWorklog(WORKLOG_EXCEL_DIR, `작업일지_${ym}.xlsx`);
+  if (!excelOutPath) throw new Error('잘못된 엑셀 경로');
+
+  fs.mkdirSync(WORKLOG_EXCEL_DIR, { recursive: true });
+
+  if (monthDates.length === 0) {
+    try {
+      if (fs.existsSync(excelOutPath)) fs.unlinkSync(excelOutPath);
+    } catch (e) {
+      if (e && (e.code === 'EBUSY' || e.code === 'EPERM' || e.code === 'EACCES')) {
+        const st = {
+          dirtyMonths: Array.from(new Set([...dirty.dirtyMonths, ym])).sort(),
+          state: 'locked',
+          lastSyncAt: dirty.lastSyncAt,
+          lastError: '엑셀 파일이 다른 프로그램에서 열려 있어 삭제할 수 없습니다.',
+        };
+        writeWorklogDirtyState(st);
+        return { state: 'locked', month: ym, dirtyMonths: st.dirtyMonths, lastSyncAt: st.lastSyncAt };
+      }
+    }
+    const remaining = dirty.dirtyMonths.filter((m) => m !== ym);
+    const nowIso = new Date().toISOString();
+    writeWorklogDirtyState({
+      dirtyMonths: remaining,
+      state: remaining.length ? 'pending' : 'ok',
+      lastSyncAt: nowIso,
+      lastError: null,
+    });
+    return { state: remaining.length ? 'pending' : 'ok', month: ym, dirtyMonths: remaining, lastSyncAt: nowIso };
+  }
+
+  const daysPayload = monthDates.map((d) => {
+    const logObj = logsMap.get(d);
+    const computed = computeWorklogForDate(d, logsMap, master);
+    return buildWdExcelDayPayload(d, logObj, computed, master);
+  });
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wd-worklog-month-'));
+  const tmpDaysJson = path.join(tmpDir, 'days.json');
+  const tmpOutXlsx = path.join(tmpDir, 'out.xlsx');
+  try {
+    fs.writeFileSync(tmpDaysJson, JSON.stringify({ days: daysPayload }), 'utf8');
+    await runWdExcelCli([
+      'fill-month',
+      '--template', tplPath,
+      '--map', mapPath,
+      '--days', tmpDaysJson,
+      '--out', tmpOutXlsx,
+    ], 60000);
+
+    const localTmp = `${excelOutPath}.tmp.${process.pid}.${Date.now()}`;
+    fs.copyFileSync(tmpOutXlsx, localTmp);
+    try {
+      renameWithLockRetry(localTmp, excelOutPath);
+    } catch (e) {
+      try { fs.unlinkSync(localTmp); } catch { }
+      if (e && (e.code === 'EBUSY' || e.code === 'EPERM' || e.code === 'EACCES')) {
+        const st = {
+          dirtyMonths: Array.from(new Set([...dirty.dirtyMonths, ym])).sort(),
+          state: 'locked',
+          lastSyncAt: dirty.lastSyncAt,
+          lastError: '엑셀 파일이 열려 있어 덮어쓰지 못했습니다. 엑셀을 닫은 뒤 다시 시도하세요.',
+        };
+        writeWorklogDirtyState(st);
+        return { state: 'locked', month: ym, dirtyMonths: st.dirtyMonths, lastSyncAt: st.lastSyncAt };
+      }
+      throw e;
+    }
+
+    const remaining = readWorklogDirtyState().dirtyMonths.filter((m) => m !== ym);
+    const nowIso = new Date().toISOString();
+    writeWorklogDirtyState({
+      dirtyMonths: remaining,
+      state: remaining.length ? 'pending' : 'ok',
+      lastSyncAt: nowIso,
+      lastError: null,
+    });
+    return { state: remaining.length ? 'pending' : 'ok', month: ym, dirtyMonths: remaining, lastSyncAt: nowIso };
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { }
+  }
+}
+
+let worklogSyncRunning = false;
+function enqueueWorklogDirtySync() {
+  if (worklogSyncRunning) return;
+  worklogSyncRunning = true;
+  setImmediate(async () => {
+    try {
+      while (true) {
+        const st = readWorklogDirtyState();
+        if (!st.dirtyMonths.length) break;
+        const nextYm = st.dirtyMonths[0];
+        const res = await syncWorklogMonthExcel(nextYm);
+        if (res.state === 'locked' || res.state === 'disabled') break;
+      }
+    } catch (e) {
+      console.error('[worklog sync queue 오류]', e && e.message);
+    } finally {
+      worklogSyncRunning = false;
+    }
+  });
+}
+
+function validateAndNormalizeWorklogBody(body, master) {
+  const warnings = [];
+  const sections = master.sections || [];
+  const knownQ = new Set((master.quantities || []).map((q) => q.key));
+  const knownCrew = new Set(master.crew || []);
+  const knownEquip = new Set(master.equip || []);
+  const knownMat = new Set((master.material || []).map((m) => m.name));
+
+  const normalizeLinesField = (rawObj, maxLines, label) => {
+    const out = {};
+    for (const sec of sections) out[sec] = [];
+    if (!rawObj || typeof rawObj !== 'object') return out;
+    for (const [k, arr] of Object.entries(rawObj)) {
+      if (!sections.includes(k)) {
+        warnings.push(`알 수 없는 ${label} 구간 '${k}' 무시됨`);
+        continue;
+      }
+      if (!Array.isArray(arr)) {
+        warnings.push(`${label} '${k}'는 배열이어야 합니다.`);
+        continue;
+      }
+      if (arr.length > maxLines) {
+        const err = new Error(`${label} '${k}' 구간의 줄 수(${arr.length}줄)가 한도(${maxLines}줄)를 초과했습니다.`);
+        err.statusCode = 400;
+        throw err;
+      }
+      out[k] = arr.map((line, idx) => {
+        const s = String(line ?? '');
+        if (s.length > WORKLOG_LINE_MAX_LEN) {
+          const err = new Error(`${label} '${k}' ${idx + 1}번째 줄이 최대 길이(${WORKLOG_LINE_MAX_LEN}자)를 초과했습니다.`);
+          err.statusCode = 400;
+          throw err;
+        }
+        return s;
+      });
+    }
+    return out;
+  };
+
+  const workToday = normalizeLinesField(body.workToday, WORKLOG_TODAY_MAX_LINES, '금일 작업');
+  let workPrevOverride = null;
+  if (body.workPrevOverride !== undefined && body.workPrevOverride !== null) {
+    workPrevOverride = normalizeLinesField(body.workPrevOverride, WORKLOG_PREV_MAX_LINES, '전일 작업');
+  }
+
+  const normalizeNumMap = (rawMap, knownSet, label) => {
+    const out = {};
+    if (!rawMap || typeof rawMap !== 'object') return out;
+    for (const [k, v] of Object.entries(rawMap)) {
+      if (!knownSet.has(k)) {
+        warnings.push(`알 수 없는 ${label} 키 '${k}' 무시됨`);
+        continue;
+      }
+      const n = parseWorklogNum(v, warnings, `${label}:${k}`);
+      if (n !== 0) out[k] = n;
+    }
+    return out;
+  };
+
+  const progress = {};
+  if (body.progress && typeof body.progress === 'object') {
+    for (const k of ['monthPlan', 'monthActual', 'cumPlan', 'cumActual', 'prevMonthBasePct', 'monthTargetPct', 'daysElapsed']) {
+      if (body.progress[k] !== undefined && body.progress[k] !== null && body.progress[k] !== '') {
+        progress[k] = parseWorklogNum(body.progress[k], warnings, `progress.${k}`);
+      }
+    }
+    for (const k of ['prevMonthBaseLabel', 'monthLabel']) {
+      if (typeof body.progress[k] === 'string') progress[k] = body.progress[k].slice(0, 40);
+    }
+  }
+
+  const normalized = {
+    weather: typeof body.weather === 'string' ? body.weather.slice(0, 40) : '',
+    tempMin: (body.tempMin !== undefined && body.tempMin !== null && body.tempMin !== '') ? parseWorklogNum(body.tempMin, warnings, 'tempMin') : null,
+    tempMax: (body.tempMax !== undefined && body.tempMax !== null && body.tempMax !== '') ? parseWorklogNum(body.tempMax, warnings, 'tempMax') : null,
+    rain: (body.rain !== undefined && body.rain !== null && body.rain !== '') ? parseWorklogNum(body.rain, warnings, 'rain') : null,
+    progress,
+    workToday,
+    workPrevOverride,
+    quantities: normalizeNumMap(body.quantities, knownQ, '공종'),
+    crew: normalizeNumMap(body.crew, knownCrew, '직종'),
+    equip: normalizeNumMap(body.equip, knownEquip, '장비'),
+    material: normalizeNumMap(body.material, knownMat, '자재'),
+  };
+  return { normalized, warnings };
+}
+
+let _worklogFormCache = { key: '', buf: null };
+
+async function handleWorklogApi(req, res, p, url) {
+  if (!isOfficeAuthed(req)) {
+    return json(res, 401, { error: '로그인이 필요합니다.' });
+  }
+  if ((req.method === 'PUT' || req.method === 'POST' || req.method === 'DELETE') && !checkCsrf(req)) {
+    return json(res, 403, { error: 'forbidden' });
+  }
+
+  try {
+    // 0-a. GET /api/worklog/weather?date=YYYY-MM-DD (WD-167: 작업일지 날씨 요약 조회)
+    if (p === '/api/worklog/weather' && req.method === 'GET') {
+      const dateStr = String(url.searchParams.get('date') || '').trim();
+      if (!isValidWorklogDate(dateStr)) {
+        return json(res, 200, { ok: false, reason: 'bad-date' });
+      }
+      const today = ymd(new Date());
+      const isPast = dateStr < today;
+
+      // 오늘 날짜이고 대시보드 수동 날씨 또는 weatherCache 슬롯이 있으면 우선 요약 반환 (source: 'dashboard')
+      if (dateStr === today) {
+        const manual = data.settings && data.settings.manualWeather && data.settings.manualWeather[today];
+        let slots = null;
+        if (Array.isArray(manual) && manual.length > 0) {
+          slots = manual.map((m) => ({
+            h: Number(m.h),
+            text: String(m.w || '맑음'),
+            temp: Number(m.temp),
+            rain: Number(m.rain || 0),
+          }));
+        } else if (weatherCache.date === today && Array.isArray(weatherCache.slots) && weatherCache.slots.length > 0) {
+          slots = weatherCache.slots;
+        }
+        if (slots && slots.length > 0) {
+          const temps = slots.map((s) => Number(s.temp)).filter((n) => Number.isFinite(n));
+          const tempMin = temps.length ? Math.round(Math.min(...temps) * 10) / 10 : 0;
+          const tempMax = temps.length ? Math.round(Math.max(...temps) * 10) / 10 : 0;
+          const slot12 = slots.find((s) => Number(s.h) === 12) || slots[Math.floor(slots.length / 2)] || slots[0];
+          const weather = String((slot12 && slot12.text) || '맑음');
+          const rain = Math.round(slots.reduce((acc, s) => acc + (Number(s.rain) || 0), 0) * 10) / 10;
+          return json(res, 200, { ok: true, source: 'dashboard', weather, tempMin, tempMax, rain });
+        }
+      }
+
+      // 날짜별 메모리 캐시 (과거 날짜 영구, 오늘/미래 1시간)
+      const cached = worklogWeatherCache.get(dateStr);
+      if (cached && (isPast || (Date.now() - cached.fetchedAt) < 3600 * 1000)) {
+        return json(res, 200, cached.payload);
+      }
+
+      const place = data.settings && data.settings.place;
+      if (!place || typeof place.lat !== 'number' || typeof place.lon !== 'number') {
+        return json(res, 200, { ok: false, reason: 'no-place' });
+      }
+
+      // 오늘 이후 최대 +7일 초과 시에도 forecast/archive 분기
+      const base = isPast ? WEATHER_ARCHIVE_API_BASE : WEATHER_API_BASE;
+      const source = isPast ? 'archive' : 'forecast';
+      const apiUrl = `${base}?latitude=${place.lat}&longitude=${place.lon}&start_date=${dateStr}&end_date=${dateStr}&daily=weather_code,temperature_2m_min,temperature_2m_max,precipitation_sum&timezone=Asia%2FSeoul`;
+
+      try {
+        const wRes = await fetch(apiUrl, { signal: AbortSignal.timeout(5000) });
+        if (!wRes.ok) throw new Error(`HTTP ${wRes.status}`);
+        const j = await wRes.json();
+        const daily = j && j.daily;
+        if (!daily || !Array.isArray(daily.time) || daily.time.length === 0) {
+          throw new Error('empty daily');
+        }
+        let idx = daily.time.indexOf(dateStr);
+        if (idx < 0) idx = 0;
+        const code = Number((daily.weather_code && daily.weather_code[idx]) ?? 0);
+        const wmo = WMO_MAP[code] || { text: '맑음' };
+        const tMinRaw = Number(daily.temperature_2m_min && daily.temperature_2m_min[idx]);
+        const tMaxRaw = Number(daily.temperature_2m_max && daily.temperature_2m_max[idx]);
+        const rainRaw = Number((daily.precipitation_sum && daily.precipitation_sum[idx]) ?? 0);
+        if (!Number.isFinite(tMinRaw) || !Number.isFinite(tMaxRaw)) {
+          throw new Error('invalid temp');
+        }
+        const payload = {
+          ok: true,
+          source,
+          weather: wmo.text,
+          tempMin: Math.round(tMinRaw * 10) / 10,
+          tempMax: Math.round(tMaxRaw * 10) / 10,
+          rain: Math.round((Number.isFinite(rainRaw) ? rainRaw : 0) * 10) / 10,
+        };
+        worklogWeatherCache.set(dateStr, { payload, fetchedAt: Date.now(), isPast });
+        return json(res, 200, payload);
+      } catch {
+        return json(res, 200, { ok: false, reason: 'offline' });
+      }
+    }
+
+    // 0. GET /api/worklog/form (양식 구조 HTML 조각, mtimeMs+size 메모리 캐시)
+    if (p === '/api/worklog/form' && req.method === 'GET') {
+      const { exePath, tplPath, mapPath } = resolveWdExcelPaths();
+      if (!exePath || !tplPath || !mapPath) {
+        return json(res, 501, { error: '엑셀/인쇄 엔진(wd-excel)이 설치되지 않았습니다.' });
+      }
+      const statSig = (fp) => {
+        const st = fs.statSync(fp);
+        return `${st.mtimeMs}:${st.size}`;
+      };
+      const cacheKey = `${exePath}|${statSig(exePath)}|${tplPath}|${statSig(tplPath)}|${mapPath}|${statSig(mapPath)}`;
+      if (_worklogFormCache.key === cacheKey && _worklogFormCache.buf) {
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Length': _worklogFormCache.buf.length,
+          'Cache-Control': 'no-store',
+        });
+        res.end(_worklogFormCache.buf);
+        return;
+      }
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wd-worklog-form-'));
+      const tmpOut = path.join(tmpDir, 'form.html');
+      try {
+        await runWdExcelCli([
+          'render-form',
+          '--template', tplPath,
+          '--map', mapPath,
+          '--out', tmpOut,
+        ], 30000);
+        const outBuf = fs.readFileSync(tmpOut);
+        _worklogFormCache = { key: cacheKey, buf: outBuf };
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Length': outBuf.length,
+          'Cache-Control': 'no-store',
+        });
+        res.end(outBuf);
+        return;
+      } catch (e) {
+        if (e && e.code === 'WD_EXCEL_MISSING') {
+          return json(res, 501, { error: e.message });
+        }
+        return json(res, 500, { error: e.message || '양식 HTML 생성 실패' });
+      } finally {
+        try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { }
+      }
+    }
+
+    // 1. GET /api/worklog/master
+    if (p === '/api/worklog/master' && req.method === 'GET') {
+      const master = ensureWorklogMaster();
+      return json(res, 200, {
+        ok: true,
+        master,
+        qtree: master.qtree,
+        sectionNodes: master.sectionNodes,
+        retired: master.retired,
+        excelUnmapped: computeExcelUnmapped(master),
+      });
+    }
+
+    // 2. PUT /api/worklog/master (관리자 전용)
+    if (p === '/api/worklog/master' && req.method === 'PUT') {
+      if (!authed(req)) return json(res, 403, { error: '관리자 권한이 필요합니다.' });
+      let body;
+      try {
+        body = await readBody(req, WORKLOG_MAX_BODY_BYTES);
+      } catch (e) {
+        return json(res, e.message === 'too large' ? 413 : 400, { error: '잘못된 요청 본문입니다.' });
+      }
+      const cur = ensureWorklogMaster();
+      const next = { ...cur };
+      if (typeof body.projectName === 'string') next.projectName = body.projectName.slice(0, 120);
+      if (typeof body.signLeft === 'string') next.signLeft = body.signLeft.slice(0, 80);
+      if (typeof body.signRight === 'string') next.signRight = body.signRight.slice(0, 80);
+      if (body.startDate === null || isValidWorklogDate(body.startDate)) {
+        next.startDate = body.startDate;
+      } else if (body.startDate !== undefined) {
+        return json(res, 400, { error: '잘못된 startDate 형식입니다(YYYY-MM-DD).' });
+      }
+
+      if (Array.isArray(body.quantities)) {
+        const seen = new Set();
+        const qList = [];
+        for (const item of body.quantities) {
+          const key = String(item && item.key || '').trim();
+          const name = String(item && item.name || '').trim();
+          if (!key || !name) return json(res, 400, { error: '공종 key와 이름은 비워둘 수 없습니다.' });
+          if (seen.has(key)) return json(res, 400, { error: `중복된 공종 key: ${key}` });
+          seen.add(key);
+          const dq = Number(item.designQty ?? 0);
+          if (!Number.isFinite(dq) || dq < 0 || dq > 1e12) {
+            return json(res, 400, { error: `설계수량 범위 오류(${key})` });
+          }
+          const qObj = {
+            key,
+            section: String(item.section || '').trim(),
+            name,
+            unit: String(item.unit || '').trim().slice(0, 20),
+            designQty: roundWorklog6(dq),
+          };
+          if (typeof item.label === 'string' && item.label.trim()) {
+            qObj.label = item.label.trim();
+          }
+          qList.push(qObj);
+        }
+        if (Array.isArray(cur.qtree)) {
+          const treeKeys = collectQtreeLeafKeys(cur.qtree);
+          const treeSet = new Set(treeKeys);
+          if (qList.length !== treeKeys.length || qList.some((x) => !treeSet.has(x.key))) {
+            return json(res, 400, { error: 'quantities와 qtree 리프 키 집합이 일치하지 않습니다(/api/worklog/master/ops를 사용하세요).' });
+          }
+        }
+        next.quantities = qList;
+      }
+
+      if (body.opening && typeof body.opening === 'object') {
+        const newOp = {
+          quantities: { ...(cur.opening && cur.opening.quantities) },
+          crew: { ...(cur.opening && cur.opening.crew) },
+          equip: { ...(cur.opening && cur.opening.equip) },
+          material: { ...(cur.opening && cur.opening.material) },
+        };
+        for (const cat of ['quantities', 'crew', 'equip', 'material']) {
+          if (body.opening[cat] && typeof body.opening[cat] === 'object') {
+            for (const [k, v] of Object.entries(body.opening[cat])) {
+              const n = Number(v);
+              if (!Number.isFinite(n) || n < 0 || n > 1e12) {
+                return json(res, 400, { error: `이월 시작값 범위 오류(${cat}.${k})` });
+              }
+              newOp[cat][k] = roundWorklog6(n);
+            }
+          }
+        }
+        next.opening = newOp;
+      }
+
+      next.updatedAt = new Date().toISOString();
+      writeJsonAtomicSync(WORKLOG_MASTER_FILE, next);
+
+      // 마스터 변경 시 모든 로그가 있는 달을 dirty 표시 후 백그라운드 동기화
+      const logsMap = loadAllWorklogLogsMap();
+      const dirtyMonths = markWorklogDirtyFromMonth(null, logsMap);
+      enqueueWorklogDirtySync();
+      return json(res, 200, { ok: true, master: next, excelSync: { state: dirtyMonths.length ? 'pending' : 'ok', dirtyMonths } });
+    }
+
+    // 2-a. POST /api/worklog/master/ops (관리자 전용, 트리·항목 원자적 편집)
+    if (p === '/api/worklog/master/ops' && req.method === 'POST') {
+      if (!authed(req)) return json(res, 403, { error: '관리자 권한이 필요합니다.' });
+      let body;
+      try {
+        body = await readBody(req, WORKLOG_MAX_BODY_BYTES);
+      } catch (e) {
+        return json(res, e && e.message === 'too large' ? 413 : 400, { error: '잘못된 요청 본문입니다.' });
+      }
+      const ops = body && Array.isArray(body.ops) ? body.ops : null;
+      if (!ops || ops.length < 1 || ops.length > 100) {
+        return json(res, 400, { error: 'ops 배열은 1~100개여야 합니다.' });
+      }
+
+      const cur = ensureWorklogMaster();
+      const draft = JSON.parse(JSON.stringify(cur));
+      const pendingLogRenames = [];
+      const hasCtrl = (s) => /[\x00-\x1f\x7f]/.test(s);
+      const validLabel = (raw, maxLen = 40) => {
+        const s = normalizeWorklogLabel(raw);
+        if (!s || s.length > maxLen || hasCtrl(s)) return null;
+        return s;
+      };
+
+      const findNodeLoc = (nodes, pred, parent = null, depth = 1) => {
+        for (let i = 0; i < nodes.length; i++) {
+          const n = nodes[i];
+          if (!n || typeof n !== 'object') continue;
+          if (pred(n)) return { node: n, parent, list: nodes, index: i, depth };
+          if (Array.isArray(n.children)) {
+            const sub = findNodeLoc(n.children, pred, n, depth + 1);
+            if (sub) return sub;
+          }
+        }
+        return null;
+      };
+
+      const maxTreeDepth = (nodes, d = 1) => {
+        let mx = 0;
+        for (const n of nodes) {
+          if (!n) continue;
+          mx = Math.max(mx, d);
+          if (Array.isArray(n.children) && n.children.length > 0) {
+            mx = Math.max(mx, maxTreeDepth(n.children, d + 1));
+          }
+        }
+        return mx;
+      };
+
+      const checkSiblingLabelUnique = (children, label, ignoreNode = null) => {
+        for (const c of children) {
+          if (c === ignoreNode) continue;
+          const cLbl = c.key
+            ? normalizeWorklogLabel((draft.quantities.find((q) => q.key === c.key) || {}).label || '')
+            : normalizeWorklogLabel(c.label);
+          if (cLbl === label) return false;
+        }
+        return true;
+      };
+
+      const getGroupPath = (nodes, targetId, pathAcc = []) => {
+        for (const n of nodes) {
+          if (!n || n.key) continue;
+          const nextPath = [...pathAcc, n.label];
+          if (n.id === targetId) return nextPath;
+          if (Array.isArray(n.children)) {
+            const sub = getGroupPath(n.children, targetId, nextPath);
+            if (sub) return sub;
+          }
+        }
+        return null;
+      };
+
+      const isDescendant = (groupNode, targetId) => {
+        if (!groupNode || !Array.isArray(groupNode.children)) return false;
+        for (const c of groupNode.children) {
+          if (!c.key) {
+            if (c.id === targetId || isDescendant(c, targetId)) return true;
+          }
+        }
+        return false;
+      };
+
+      const syncQuantitiesWithQtree = () => {
+        const qByKey = new Map(draft.quantities.map((q) => [q.key, q]));
+        const ordered = [];
+        const walk = (nodes, topSec) => {
+          for (const n of nodes) {
+            if (!n) continue;
+            if (n.key) {
+              const qObj = qByKey.get(n.key);
+              if (qObj) {
+                if (topSec) qObj.section = topSec;
+                ordered.push(qObj);
+              }
+            } else if (Array.isArray(n.children)) {
+              walk(n.children, topSec || n.label);
+            }
+          }
+        };
+        walk(draft.qtree, '');
+        draft.quantities = ordered;
+      };
+
+      for (let oi = 0; oi < ops.length; oi++) {
+        const op = ops[oi];
+        if (!op || typeof op !== 'object' || typeof op.op !== 'string') {
+          return json(res, 400, { error: `연산 #${oi + 1}: op 필드가 필요합니다.` });
+        }
+        const kindOp = op.op;
+
+        if (kindOp === 'addGroup') {
+          const lbl = validLabel(op.label, 40);
+          if (!lbl) return json(res, 400, { error: `연산 #${oi + 1}: 라벨은 1~40자여야 합니다.` });
+          let targetList = draft.qtree;
+          let targetDepth = 1;
+          if (op.parentId !== null && op.parentId !== undefined && op.parentId !== '') {
+            const pLoc = findNodeLoc(draft.qtree, (n) => !n.key && n.id === op.parentId);
+            if (!pLoc) return json(res, 400, { error: `연산 #${oi + 1}: parentId(${op.parentId})를 찾을 수 없습니다.` });
+            targetList = pLoc.node.children;
+            targetDepth = pLoc.depth + 1;
+          }
+          if (targetDepth > 5) return json(res, 400, { error: `연산 #${oi + 1}: 트리 깊이(<=5) 초과.` });
+          if (!checkSiblingLabelUnique(targetList, lbl)) {
+            return json(res, 400, { error: `연산 #${oi + 1}: 같은 부모 아래 중복 라벨(${lbl}).` });
+          }
+          let newId = `g-${crypto.randomBytes(3).toString('hex')}`;
+          while (findNodeLoc(draft.qtree, (n) => !n.key && n.id === newId)) {
+            newId = `g-${crypto.randomBytes(3).toString('hex')}`;
+          }
+          const newNode = { id: newId, label: lbl, children: [] };
+          const idx = (typeof op.index === 'number' && Number.isInteger(op.index))
+            ? Math.max(0, Math.min(targetList.length, op.index))
+            : targetList.length;
+          targetList.splice(idx, 0, newNode);
+        } else if (kindOp === 'addLeaf') {
+          const lbl = validLabel(op.label, 40);
+          if (!lbl) return json(res, 400, { error: `연산 #${oi + 1}: 리프 라벨은 1~40자여야 합니다.` });
+          if (!op.parentId) return json(res, 400, { error: `연산 #${oi + 1}: addLeaf는 parentId가 필요합니다.` });
+          const pLoc = findNodeLoc(draft.qtree, (n) => !n.key && n.id === op.parentId);
+          if (!pLoc) return json(res, 400, { error: `연산 #${oi + 1}: parentId(${op.parentId})를 찾을 수 없습니다.` });
+          if (pLoc.depth + 1 > 5) return json(res, 400, { error: `연산 #${oi + 1}: 트리 깊이(<=5) 초과.` });
+          if (draft.quantities.length >= 300) return json(res, 400, { error: `연산 #${oi + 1}: 리프 최대 300개 초과.` });
+          if (!checkSiblingLabelUnique(pLoc.node.children, lbl)) {
+            return json(res, 400, { error: `연산 #${oi + 1}: 같은 부모 아래 중복 라벨(${lbl}).` });
+          }
+          const dq = Number(op.designQty ?? 0);
+          if (!Number.isFinite(dq) || dq < 0 || dq > 1e12) {
+            return json(res, 400, { error: `연산 #${oi + 1}: 설계수량 범위 오류.` });
+          }
+          const unit = String(op.unit ?? '').trim().slice(0, 20);
+          let newKey = `q-${crypto.randomBytes(4).toString('hex')}`;
+          const existingKeys = new Set(draft.quantities.map((q) => q.key));
+          while (existingKeys.has(newKey)) newKey = `q-${crypto.randomBytes(4).toString('hex')}`;
+
+          const gPath = getGroupPath(draft.qtree, pLoc.node.id) || [];
+          const topSec = gPath[0] || '';
+          let fullName = [...gPath, lbl].join('>');
+          const existingNames = new Set(draft.quantities.map((q) => q.name));
+          if (existingNames.has(fullName)) fullName = `${fullName} (${newKey})`;
+
+          const idx = (typeof op.index === 'number' && Number.isInteger(op.index))
+            ? Math.max(0, Math.min(pLoc.node.children.length, op.index))
+            : pLoc.node.children.length;
+          pLoc.node.children.splice(idx, 0, { key: newKey });
+          draft.quantities.push({
+            key: newKey,
+            section: topSec,
+            name: fullName,
+            label: lbl,
+            unit,
+            designQty: roundWorklog6(dq),
+          });
+          draft.opening.quantities[newKey] = 0;
+          syncQuantitiesWithQtree();
+        } else if (kindOp === 'rename') {
+          const lbl = validLabel(op.label, 40);
+          if (!lbl) return json(res, 400, { error: `연산 #${oi + 1}: 라벨은 1~40자여야 합니다.` });
+          if (op.id) {
+            const loc = findNodeLoc(draft.qtree, (n) => !n.key && n.id === op.id);
+            if (!loc) return json(res, 400, { error: `연산 #${oi + 1}: 그룹 id(${op.id})를 찾을 수 없습니다.` });
+            if (!checkSiblingLabelUnique(loc.list, lbl, loc.node)) {
+              return json(res, 400, { error: `연산 #${oi + 1}: 같은 부모 아래 중복 라벨(${lbl}).` });
+            }
+            loc.node.label = lbl;
+            syncQuantitiesWithQtree();
+          } else if (op.key) {
+            const loc = findNodeLoc(draft.qtree, (n) => n.key === op.key);
+            const qObj = draft.quantities.find((q) => q.key === op.key);
+            if (!loc || !qObj) return json(res, 400, { error: `연산 #${oi + 1}: 리프 key(${op.key})를 찾을 수 없습니다.` });
+            if (!checkSiblingLabelUnique(loc.list, lbl, loc.node)) {
+              return json(res, 400, { error: `연산 #${oi + 1}: 같은 부모 아래 중복 라벨(${lbl}).` });
+            }
+            qObj.label = lbl;
+            const gPath = loc.parent ? (getGroupPath(draft.qtree, loc.parent.id) || []) : [];
+            qObj.name = [...gPath, lbl].join('>');
+          } else {
+            return json(res, 400, { error: `연산 #${oi + 1}: id 또는 key가 필요합니다.` });
+          }
+        } else if (kindOp === 'move') {
+          const isGroup = Boolean(op.id);
+          const loc = isGroup
+            ? findNodeLoc(draft.qtree, (n) => !n.key && n.id === op.id)
+            : findNodeLoc(draft.qtree, (n) => n.key === op.key);
+          if (!loc) return json(res, 400, { error: `연산 #${oi + 1}: 대상을 찾을 수 없습니다.` });
+          if (isGroup && op.parentId === op.id) {
+            return json(res, 400, { error: `연산 #${oi + 1}: 자기 자신으로 이동할 수 없습니다.` });
+          }
+          if (isGroup && op.parentId && isDescendant(loc.node, op.parentId)) {
+            return json(res, 400, { error: `연산 #${oi + 1}: 자기 자손 그룹으로 이동할 수 없습니다.` });
+          }
+          let destList = draft.qtree;
+          if (!isGroup && !op.parentId) {
+            return json(res, 400, { error: `연산 #${oi + 1}: 리프는 그룹(parentId) 안으로만 이동할 수 있습니다.` });
+          }
+          if (op.parentId !== null && op.parentId !== undefined && op.parentId !== '') {
+            const pLoc = findNodeLoc(draft.qtree, (n) => !n.key && n.id === op.parentId);
+            if (!pLoc) return json(res, 400, { error: `연산 #${oi + 1}: 대상 parentId(${op.parentId})를 찾을 수 없습니다.` });
+            destList = pLoc.node.children;
+          }
+          const nodeLbl = isGroup
+            ? normalizeWorklogLabel(loc.node.label)
+            : normalizeWorklogLabel((draft.quantities.find((q) => q.key === loc.node.key) || {}).label || '');
+          if (!checkSiblingLabelUnique(destList, nodeLbl, loc.node)) {
+            return json(res, 400, { error: `연산 #${oi + 1}: 대상 부모 아래 중복 라벨(${nodeLbl}).` });
+          }
+          loc.list.splice(loc.index, 1);
+          const idx = (typeof op.index === 'number' && Number.isInteger(op.index))
+            ? Math.max(0, Math.min(destList.length, op.index))
+            : destList.length;
+          destList.splice(idx, 0, loc.node);
+          if (maxTreeDepth(draft.qtree) > 5) {
+            return json(res, 400, { error: `연산 #${oi + 1}: 이동 후 트리 깊이(<=5) 초과.` });
+          }
+          syncQuantitiesWithQtree();
+        } else if (kindOp === 'setLeaf') {
+          const qObj = draft.quantities.find((q) => q.key === op.key);
+          if (!qObj) return json(res, 400, { error: `연산 #${oi + 1}: 리프 key(${op.key})를 찾을 수 없습니다.` });
+          if (op.unit !== undefined) qObj.unit = String(op.unit ?? '').trim().slice(0, 20);
+          if (op.designQty !== undefined) {
+            const dq = Number(op.designQty);
+            if (!Number.isFinite(dq) || dq < 0 || dq > 1e12) {
+              return json(res, 400, { error: `연산 #${oi + 1}: 설계수량 범위 오류.` });
+            }
+            qObj.designQty = roundWorklog6(dq);
+          }
+        } else if (kindOp === 'retire' || kindOp === 'restore') {
+          const knd = op.kind;
+          if (!['quantities', 'crew', 'equip', 'material'].includes(knd)) {
+            return json(res, 400, { error: `연산 #${oi + 1}: 잘못된 kind(${knd}).` });
+          }
+          const targetKey = String(op.key || '').trim();
+          const exists = knd === 'quantities'
+            ? draft.quantities.some((q) => q.key === targetKey)
+            : knd === 'material'
+              ? draft.material.some((m) => m.name === targetKey)
+              : draft[knd].includes(targetKey);
+          if (!exists) return json(res, 400, { error: `연산 #${oi + 1}: 항목(${knd}:${targetKey})을 찾을 수 없습니다.` });
+          const retList = (draft.retired[knd] = Array.isArray(draft.retired[knd]) ? draft.retired[knd] : []);
+          if (kindOp === 'retire') {
+            if (!retList.includes(targetKey)) retList.push(targetKey);
+          } else {
+            draft.retired[knd] = retList.filter((x) => x !== targetKey);
+          }
+        } else if (kindOp === 'moveItem') {
+          const knd = op.kind;
+          if (!['crew', 'equip', 'material'].includes(knd)) {
+            return json(res, 400, { error: `연산 #${oi + 1}: moveItem kind는 crew/equip/material만 가능합니다.` });
+          }
+          const targetKey = String(op.key || '').trim();
+          const list = draft[knd];
+          const curIdx = knd === 'material' ? list.findIndex((m) => m.name === targetKey) : list.indexOf(targetKey);
+          if (curIdx < 0) return json(res, 400, { error: `연산 #${oi + 1}: 항목(${targetKey})을 찾을 수 없습니다.` });
+          const nextIdx = (typeof op.index === 'number' && Number.isInteger(op.index))
+            ? Math.max(0, Math.min(list.length - 1, op.index))
+            : curIdx;
+          const [moved] = list.splice(curIdx, 1);
+          list.splice(nextIdx, 0, moved);
+        } else if (kindOp === 'addItem') {
+          const knd = op.kind;
+          if (!['crew', 'equip', 'material'].includes(knd)) {
+            return json(res, 400, { error: `연산 #${oi + 1}: addItem kind는 crew/equip/material만 가능합니다.` });
+          }
+          const nm = validLabel(op.name, 40);
+          if (!nm) return json(res, 400, { error: `연산 #${oi + 1}: 이름은 1~40자여야 합니다.` });
+          const dup = knd === 'material'
+            ? draft.material.some((m) => m.name === nm)
+            : draft[knd].includes(nm);
+          if (dup) return json(res, 400, { error: `연산 #${oi + 1}: 이미 존재하는 이름(${nm}).` });
+          const list = draft[knd];
+          const idx = (typeof op.index === 'number' && Number.isInteger(op.index))
+            ? Math.max(0, Math.min(list.length, op.index))
+            : list.length;
+          if (knd === 'material') {
+            list.splice(idx, 0, { name: nm, unit: String(op.unit ?? '').trim().slice(0, 20) });
+          } else {
+            list.splice(idx, 0, nm);
+          }
+          draft.opening[knd][nm] = 0;
+        } else if (kindOp === 'renameItem') {
+          const knd = op.kind;
+          if (!['crew', 'equip', 'material'].includes(knd)) {
+            return json(res, 400, { error: `연산 #${oi + 1}: renameItem kind는 crew/equip/material만 가능합니다.` });
+          }
+          const from = validLabel(op.from, 40);
+          const to = validLabel(op.to, 40);
+          if (!from || !to) return json(res, 400, { error: `연산 #${oi + 1}: from/to 이름은 1~40자여야 합니다.` });
+          const idx = knd === 'material'
+            ? draft.material.findIndex((m) => m.name === from)
+            : draft[knd].indexOf(from);
+          if (idx < 0) return json(res, 400, { error: `연산 #${oi + 1}: 기존 항목(${from})을 찾을 수 없습니다.` });
+          if (from === to) continue; // no-op
+          const dup = knd === 'material'
+            ? draft.material.some((m) => m.name === to)
+            : draft[knd].includes(to);
+          if (dup) return json(res, 400, { error: `연산 #${oi + 1}: 대상 이름(${to})이 이미 존재합니다.` });
+
+          if (knd === 'material') draft.material[idx].name = to;
+          else draft[knd][idx] = to;
+
+          if (Object.prototype.hasOwnProperty.call(draft.opening[knd], from)) {
+            draft.opening[knd][to] = draft.opening[knd][from];
+            delete draft.opening[knd][from];
+          }
+          if (Array.isArray(draft.retired[knd])) {
+            draft.retired[knd] = draft.retired[knd].map((x) => (x === from ? to : x));
+          }
+          pendingLogRenames.push({ kind: knd, from, to });
+        } else {
+          return json(res, 400, { error: `연산 #${oi + 1}: 알 수 없는 op(${kindOp}).` });
+        }
+      }
+
+      const backupDir = backupMasterBeforeEdit();
+      if (backupDir && pendingLogRenames.length > 0 && fs.existsSync(WORKLOG_LOGS_DIR)) {
+        const bkLogsDir = path.join(backupDir, 'logs');
+        fs.mkdirSync(bkLogsDir, { recursive: true });
+        for (const f of fs.readdirSync(WORKLOG_LOGS_DIR)) {
+          if (/^\d{4}-\d{2}-\d{2}\.json$/.test(f)) {
+            fs.copyFileSync(path.join(WORKLOG_LOGS_DIR, f), path.join(bkLogsDir, f));
+          }
+        }
+      }
+
+      try {
+        if (pendingLogRenames.length > 0 && fs.existsSync(WORKLOG_LOGS_DIR)) {
+          const logFiles = fs.readdirSync(WORKLOG_LOGS_DIR).filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f));
+          const staged = [];
+          for (const f of logFiles) {
+            const fp = path.join(WORKLOG_LOGS_DIR, f);
+            const obj = JSON.parse(fs.readFileSync(fp, 'utf8'));
+            let touched = false;
+            for (const { kind, from, to } of pendingLogRenames) {
+              if (obj[kind] && Object.prototype.hasOwnProperty.call(obj[kind], from)) {
+                obj[kind][to] = obj[kind][from];
+                delete obj[kind][from];
+                touched = true;
+              }
+              if (obj.prevAdjust && obj.prevAdjust[kind] && Object.prototype.hasOwnProperty.call(obj.prevAdjust[kind], from)) {
+                obj.prevAdjust[kind][to] = obj.prevAdjust[kind][from];
+                delete obj.prevAdjust[kind][from];
+                touched = true;
+              }
+            }
+            if (touched) {
+              const tmpFp = `${fp}.tmp.${process.pid}.${Date.now()}`;
+              fs.writeFileSync(tmpFp, JSON.stringify(obj, null, 2), 'utf8');
+              staged.push({ tmpFp, fp });
+            }
+          }
+          for (const { tmpFp, fp } of staged) {
+            renameWithLockRetry(tmpFp, fp);
+          }
+        }
+
+        draft.updatedAt = new Date().toISOString();
+        writeJsonAtomicSync(WORKLOG_MASTER_FILE, draft);
+        return json(res, 200, {
+          ok: true,
+          master: draft,
+          warnings: [],
+          excelUnmapped: computeExcelUnmapped(draft),
+        });
+      } catch (opsErr) {
+        if (backupDir && fs.existsSync(backupDir)) {
+          try {
+            const bkMaster = path.join(backupDir, 'master.json');
+            if (fs.existsSync(bkMaster)) fs.copyFileSync(bkMaster, WORKLOG_MASTER_FILE);
+            const bkLogs = path.join(backupDir, 'logs');
+            if (fs.existsSync(bkLogs)) {
+              for (const f of fs.readdirSync(bkLogs)) {
+                fs.copyFileSync(path.join(bkLogs, f), path.join(WORKLOG_LOGS_DIR, f));
+              }
+            }
+          } catch { }
+        }
+        return json(res, 500, { error: opsErr && opsErr.message ? opsErr.message : '마스터 연산 적용 실패(원복 완료)' });
+      }
+    }
+
+    // 2-b. POST /api/worklog/import (관리자 전용, 원본 추출 JSON → 마스터/로그 반영 + 409/백업 롤백)
+    if (p === '/api/worklog/import' && req.method === 'POST') {
+      if (!authed(req)) return json(res, 403, { error: '관리자 권한이 필요합니다.' });
+      let body;
+      try {
+        body = await readBody(req, 2 * 1024 * 1024);
+      } catch (e) {
+        return json(res, e.message === 'too large' ? 413 : 400, { error: '잘못된 요청 본문입니다.' });
+      }
+      const dateStr = String((body && body.date) || '').trim();
+      if (!isValidWorklogDate(dateStr)) {
+        return json(res, 400, { error: '날짜 형식이 올바르지 않습니다(YYYY-MM-DD).' });
+      }
+      const nowD = new Date();
+      const todayYmd = `${nowD.getFullYear()}-${String(nowD.getMonth() + 1).padStart(2, '0')}-${String(nowD.getDate()).padStart(2, '0')}`;
+      if (dateStr > todayYmd) {
+        return json(res, 400, { error: `미래 날짜(${dateStr})는 가져올 수 없습니다.` });
+      }
+
+      const existingLogs = fs.existsSync(WORKLOG_LOGS_DIR)
+        ? fs.readdirSync(WORKLOG_LOGS_DIR).filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f))
+        : [];
+      const doReplace = url.searchParams.get('replace') === '1';
+      if (existingLogs.length > 0 && !doReplace) {
+        return json(res, 409, {
+          error: `기존 작업일지 로그(${existingLogs.length}건)가 있습니다. 백업 후 덮어쓰려면 replace=1을 사용하세요.`,
+          existingCount: existingLogs.length,
+        });
+      }
+
+      // 기존 마스터 미리 확보 (알 수 없는 키 판별용)
+      const baseMaster = ensureWorklogMaster();
+      const warnings = Array.isArray(body.warnings) ? body.warnings.slice(0, 50).map(String) : [];
+
+      let backupDir = null;
+      let prevExistingAdjCount = 0;
+      if (doReplace && (existingLogs.length > 0 || fs.existsSync(WORKLOG_MASTER_FILE))) {
+        for (const lf of existingLogs) {
+          try {
+            const o = JSON.parse(fs.readFileSync(path.join(WORKLOG_LOGS_DIR, lf), 'utf8'));
+            if (o && o.prevAdjust && typeof o.prevAdjust === 'object') {
+              for (const cm of Object.values(o.prevAdjust)) {
+                if (cm && typeof cm === 'object') prevExistingAdjCount += Object.keys(cm).length;
+              }
+            }
+          } catch { }
+        }
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        backupDir = path.join(WORKLOG_DIR, `backup_${stamp}_${crypto.randomBytes(2).toString('hex')}`);
+        fs.mkdirSync(backupDir, { recursive: true });
+        if (fs.existsSync(WORKLOG_MASTER_FILE)) {
+          fs.renameSync(WORKLOG_MASTER_FILE, path.join(backupDir, 'master.json'));
+        }
+        if (fs.existsSync(WORKLOG_LOGS_DIR)) {
+          fs.renameSync(WORKLOG_LOGS_DIR, path.join(backupDir, 'logs'));
+        }
+        if (fs.existsSync(WORKLOG_ADJUST_LOG_FILE)) {
+          fs.copyFileSync(WORKLOG_ADJUST_LOG_FILE, path.join(backupDir, 'adjust_log.jsonl'));
+        }
+      }
+
+      try {
+        if (body._forceRollbackTest === true) {
+          throw new Error('롤백 테스트 강제 오류');
+        }
+        const nextMaster = JSON.parse(JSON.stringify(baseMaster));
+        nextMaster.startDate = dateStr;
+        if (typeof body.projectName === 'string' && body.projectName.trim()) {
+          nextMaster.projectName = body.projectName.trim().slice(0, 120);
+        }
+        if (typeof body.signLeft === 'string' && body.signLeft.trim()) {
+          nextMaster.signLeft = body.signLeft.trim().slice(0, 80);
+        }
+        if (typeof body.signRight === 'string' && body.signRight.trim()) {
+          nextMaster.signRight = body.signRight.trim().slice(0, 80);
+        }
+
+        // opening 초기화 후 추출값 반영
+        nextMaster.opening = { quantities: {}, crew: {}, equip: {}, material: {} };
+        const qByKey = new Map((nextMaster.quantities || []).map((q) => [q.key, q]));
+        const mByName = new Map((nextMaster.material || []).map((m) => [m.name, m]));
+        const crewSet = new Set(nextMaster.crew || []);
+        const equipSet = new Set(nextMaster.equip || []);
+
+        const logQuantities = {};
+        const logCrew = {};
+        const logEquip = {};
+        const logMaterial = {};
+
+        for (const [k, v] of Object.entries(body.quantities || {})) {
+          if (!qByKey.has(k)) {
+            warnings.push(`알 수 없는 공종 키 '${k}' 무시됨`);
+            continue;
+          }
+          const qObj = qByKey.get(k);
+          if (v && typeof v.designQty === 'number' && Number.isFinite(v.designQty) && v.designQty >= 0) {
+            qObj.designQty = roundWorklog6(v.designQty);
+          }
+          if (v && typeof v.unit === 'string' && v.unit.trim()) {
+            qObj.unit = v.unit.trim().slice(0, 20);
+          }
+          const prevV = parseWorklogNum(v && v.prevCum, warnings, `import.quantities.${k}.prevCum`);
+          const todayV = parseWorklogNum(v && v.today, warnings, `import.quantities.${k}.today`);
+          nextMaster.opening.quantities[k] = prevV;
+          if (todayV !== 0) logQuantities[k] = todayV;
+        }
+
+        for (const [k, v] of Object.entries(body.crew || {})) {
+          if (!crewSet.has(k)) {
+            warnings.push(`알 수 없는 직종 키 '${k}' 무시됨`);
+            continue;
+          }
+          const prevV = parseWorklogNum(v && v.prev, warnings, `import.crew.${k}.prev`);
+          const todayV = parseWorklogNum(v && v.today, warnings, `import.crew.${k}.today`);
+          nextMaster.opening.crew[k] = prevV;
+          if (todayV !== 0) logCrew[k] = todayV;
+        }
+
+        for (const [k, v] of Object.entries(body.equip || {})) {
+          if (!equipSet.has(k)) {
+            warnings.push(`알 수 없는 장비 키 '${k}' 무시됨`);
+            continue;
+          }
+          const prevV = parseWorklogNum(v && v.prev, warnings, `import.equip.${k}.prev`);
+          const todayV = parseWorklogNum(v && v.today, warnings, `import.equip.${k}.today`);
+          nextMaster.opening.equip[k] = prevV;
+          if (todayV !== 0) logEquip[k] = todayV;
+        }
+
+        for (const [k, v] of Object.entries(body.material || {})) {
+          if (!mByName.has(k)) {
+            warnings.push(`알 수 없는 자재 키 '${k}' 무시됨`);
+            continue;
+          }
+          const mObj = mByName.get(k);
+          if (v && typeof v.unit === 'string' && v.unit.trim()) {
+            mObj.unit = v.unit.trim().slice(0, 20);
+          }
+          const prevV = parseWorklogNum(v && v.prevCum, warnings, `import.material.${k}.prevCum`);
+          const todayV = parseWorklogNum(v && v.today, warnings, `import.material.${k}.today`);
+          nextMaster.opening.material[k] = prevV;
+          if (todayV !== 0) logMaterial[k] = todayV;
+        }
+
+        const truncateSectionLines = (rawObj, maxLines, label) => {
+          const out = {};
+          for (const sec of (nextMaster.sections || [])) {
+            const arr = rawObj && Array.isArray(rawObj[sec]) ? rawObj[sec] : [];
+            if (arr.length > maxLines) {
+              warnings.push(`[${sec}] ${label} ${arr.length}줄 초과 → ${maxLines}줄로 truncate됨`);
+            }
+            out[sec] = arr.slice(0, maxLines).map((line, i) => {
+              const s = String(line ?? '');
+              if (s.length > WORKLOG_LINE_MAX_LEN) {
+                warnings.push(`[${sec}] ${label} ${i + 1}번째 줄 길이 초과 → ${WORKLOG_LINE_MAX_LEN}자로 truncate됨`);
+                return s.slice(0, WORKLOG_LINE_MAX_LEN);
+              }
+              return s;
+            });
+          }
+          return out;
+        };
+
+        const workToday = truncateSectionLines(body.workToday, WORKLOG_TODAY_MAX_LINES, '금일 작업');
+        const workPrevOverride = truncateSectionLines(body.workPrev, WORKLOG_PREV_MAX_LINES, '전일 작업');
+
+        const progress = {};
+        if (body.progress && typeof body.progress === 'object') {
+          for (const k of ['monthPlan', 'monthActual', 'cumPlan', 'cumActual', 'prevMonthBasePct', 'monthTargetPct', 'daysElapsed']) {
+            if (body.progress[k] !== undefined && body.progress[k] !== null && body.progress[k] !== '') {
+              progress[k] = parseWorklogNum(body.progress[k], warnings, `import.progress.${k}`);
+            }
+          }
+          for (const k of ['prevMonthBaseLabel', 'monthLabel']) {
+            if (typeof body.progress[k] === 'string') progress[k] = body.progress[k].slice(0, 40);
+          }
+        }
+
+        nextMaster.updatedAt = new Date().toISOString();
+        if (Array.isArray(nextMaster.qtree)) {
+          const inTree = new Set(collectQtreeLeafKeys(nextMaster.qtree));
+          const missing = (nextMaster.quantities || []).filter((q) => !inTree.has(q.key));
+          if (missing.length > 0) {
+            let uncat = nextMaster.qtree.find((n) => !n.key && n.label === '미분류');
+            if (!uncat) {
+              uncat = { id: `g-${crypto.randomBytes(3).toString('hex')}`, label: '미분류', children: [] };
+              nextMaster.qtree.push(uncat);
+            }
+            for (const mq of missing) uncat.children.push({ key: mq.key });
+          }
+        }
+        writeJsonAtomicSync(WORKLOG_MASTER_FILE, nextMaster);
+
+        const logPath = safeJoinWorklog(WORKLOG_LOGS_DIR, `${dateStr}.json`);
+        const savedLog = {
+          date: dateStr,
+          weather: typeof body.weather === 'string' ? body.weather.slice(0, 40) : '',
+          tempMin: (body.tempMin !== undefined && body.tempMin !== null && body.tempMin !== '') ? parseWorklogNum(body.tempMin, warnings, 'import.tempMin') : null,
+          tempMax: (body.tempMax !== undefined && body.tempMax !== null && body.tempMax !== '') ? parseWorklogNum(body.tempMax, warnings, 'import.tempMax') : null,
+          rain: (body.rain !== undefined && body.rain !== null && body.rain !== '') ? parseWorklogNum(body.rain, warnings, 'import.rain') : null,
+          progress,
+          workToday,
+          workPrevOverride,
+          quantities: logQuantities,
+          crew: logCrew,
+          equip: logEquip,
+          material: logMaterial,
+          updatedAt: new Date().toISOString(),
+          updatedBy: 'import',
+        };
+        writeJsonAtomicSync(logPath, savedLog);
+
+        const logsMap = loadAllWorklogLogsMap();
+        const ym = dateStr.slice(0, 7);
+        markWorklogDirtyFromMonth(ym, logsMap);
+        const excelSync = await syncWorklogMonthExcel(ym);
+        enqueueWorklogDirtySync();
+
+        return json(res, 200, {
+          ok: true,
+          date: dateStr,
+          backupDir: backupDir ? path.basename(backupDir) : null,
+          counts: {
+            quantities: Object.keys(nextMaster.opening.quantities).length,
+            crew: Object.keys(nextMaster.opening.crew).length,
+            equip: Object.keys(nextMaster.opening.equip).length,
+            material: Object.keys(nextMaster.opening.material).length,
+          },
+          warnings,
+          excelSync,
+        });
+      } catch (impErr) {
+        // 롤백 가드: 백업 폴더에서 기존 master/logs 복구
+        if (backupDir && fs.existsSync(backupDir)) {
+          try {
+            if (fs.existsSync(WORKLOG_LOGS_DIR)) fs.rmSync(WORKLOG_LOGS_DIR, { recursive: true, force: true });
+            if (fs.existsSync(WORKLOG_MASTER_FILE)) fs.unlinkSync(WORKLOG_MASTER_FILE);
+            const bkMaster = path.join(backupDir, 'master.json');
+            const bkLogs = path.join(backupDir, 'logs');
+            if (fs.existsSync(bkMaster)) fs.renameSync(bkMaster, WORKLOG_MASTER_FILE);
+            if (fs.existsSync(bkLogs)) fs.renameSync(bkLogs, WORKLOG_LOGS_DIR);
+            fs.rmSync(backupDir, { recursive: true, force: true });
+          } catch (rbErr) {
+            console.error('[worklog import 롤백 실패]', rbErr && rbErr.message);
+          }
+        }
+        return json(res, 500, { error: impErr && impErr.message ? impErr.message : '가져오기 처리 실패(원복 완료)' });
+      }
+    }
+
+    // 2-c. POST /api/worklog/import-history (관리자 전용, 전체 이력 블록 dryRun/적용 + 누계 정합 리포트)
+    if (p === '/api/worklog/import-history' && req.method === 'POST') {
+      if (!authed(req)) return json(res, 403, { error: '관리자 권한이 필요합니다.' });
+      let body;
+      try {
+        body = await readBody(req, 16 * 1024 * 1024);
+      } catch (e) {
+        return json(res, e && e.message === 'too large' ? 413 : 400, { error: e && e.message === 'too large' ? '요청 본문이 16MB 한도를 초과했습니다.' : '잘못된 요청 본문입니다.' });
+      }
+      const rawBlocks = body && Array.isArray(body.blocks) ? body.blocks : null;
+      if (!rawBlocks || rawBlocks.length < 1 || rawBlocks.length > 400) {
+        return json(res, 400, { error: 'blocks 배열은 1~400개여야 합니다.' });
+      }
+      const dryRun = body.dryRun !== false;
+      const doReplace = body.replace === true || url.searchParams.get('replace') === '1';
+      const alignToOriginal = body.alignToOriginal !== false;
+
+      const nowD = new Date();
+      const todayYmd = `${nowD.getFullYear()}-${String(nowD.getMonth() + 1).padStart(2, '0')}-${String(nowD.getDate()).padStart(2, '0')}`;
+      const seenDates = new Set();
+      let prevDate = '';
+      for (let i = 0; i < rawBlocks.length; i++) {
+        const blk = rawBlocks[i];
+        const dStr = String((blk && blk.date) || '').trim();
+        if (!isValidWorklogDate(dStr)) {
+          return json(res, 400, { error: `블록 #${i + 1} 날짜 형식이 올바르지 않습니다(${dStr}).` });
+        }
+        if (dStr > todayYmd) {
+          return json(res, 400, { error: `미래 날짜(${dStr})는 가져올 수 없습니다.` });
+        }
+        if (seenDates.has(dStr)) {
+          return json(res, 400, { error: `중복된 날짜(${dStr})가 있습니다.` });
+        }
+        if (prevDate && dStr < prevDate) {
+          return json(res, 400, { error: `블록 날짜가 오름차순이 아닙니다(${prevDate} → ${dStr}).` });
+        }
+        seenDates.add(dStr);
+        prevDate = dStr;
+      }
+
+      const baseMaster = ensureWorklogMaster();
+      const nextMaster = JSON.parse(JSON.stringify(baseMaster));
+      const firstBlk = rawBlocks[0];
+      const lastBlk = rawBlocks[rawBlocks.length - 1];
+      nextMaster.startDate = String(firstBlk.date).trim();
+      if (typeof lastBlk.projectName === 'string' && lastBlk.projectName.trim()) {
+        nextMaster.projectName = lastBlk.projectName.trim().slice(0, 120);
+      }
+      if (typeof lastBlk.signLeft === 'string' && lastBlk.signLeft.trim()) {
+        nextMaster.signLeft = lastBlk.signLeft.trim().slice(0, 80);
+      }
+      if (typeof lastBlk.signRight === 'string' && lastBlk.signRight.trim()) {
+        nextMaster.signRight = lastBlk.signRight.trim().slice(0, 80);
+      }
+
+      const qByKey = new Map((nextMaster.quantities || []).map((q) => [q.key, q]));
+      const mByName = new Map((nextMaster.material || []).map((m) => [m.name, m]));
+      const crewSet = new Set(nextMaster.crew || []);
+      const equipSet = new Set(nextMaster.equip || []);
+      const warnings = [];
+      const unknownSets = { quantities: new Set(), crew: new Set(), equip: new Set(), material: new Set() };
+
+      // 1) 첫 블록 prev → opening, 마지막 블록 designQty/unit 반영
+      nextMaster.opening = { quantities: {}, crew: {}, equip: {}, material: {} };
+      for (const [k, v] of Object.entries(firstBlk.quantities || {})) {
+        if (!qByKey.has(k)) { unknownSets.quantities.add(k); continue; }
+        nextMaster.opening.quantities[k] = parseWorklogNum(v && v.prevCum, warnings, `opening.quantities.${k}`);
+      }
+      for (const [k, v] of Object.entries(firstBlk.crew || {})) {
+        if (!crewSet.has(k)) { unknownSets.crew.add(k); continue; }
+        nextMaster.opening.crew[k] = parseWorklogNum(v && v.prev, warnings, `opening.crew.${k}`);
+      }
+      for (const [k, v] of Object.entries(firstBlk.equip || {})) {
+        if (!equipSet.has(k)) { unknownSets.equip.add(k); continue; }
+        nextMaster.opening.equip[k] = parseWorklogNum(v && v.prev, warnings, `opening.equip.${k}`);
+      }
+      for (const [k, v] of Object.entries(firstBlk.material || {})) {
+        if (!mByName.has(k)) { unknownSets.material.add(k); continue; }
+        nextMaster.opening.material[k] = parseWorklogNum(v && v.prevCum, warnings, `opening.material.${k}`);
+      }
+      for (const [k, v] of Object.entries(lastBlk.quantities || {})) {
+        const qObj = qByKey.get(k);
+        if (!qObj) continue;
+        if (v && typeof v.designQty === 'number' && Number.isFinite(v.designQty) && v.designQty >= 0) {
+          qObj.designQty = roundWorklog6(v.designQty);
+        }
+        if (v && typeof v.unit === 'string' && v.unit.trim()) {
+          qObj.unit = v.unit.trim().slice(0, 20);
+        }
+      }
+      for (const [k, v] of Object.entries(lastBlk.material || {})) {
+        const mObj = mByName.get(k);
+        if (!mObj) continue;
+        if (v && typeof v.unit === 'string' && v.unit.trim()) {
+          mObj.unit = v.unit.trim().slice(0, 20);
+        }
+      }
+
+      const truncateSectionLines = (rawObj, maxLines) => {
+        const out = {};
+        for (const sec of (nextMaster.sections || [])) {
+          const arr = rawObj && Array.isArray(rawObj[sec]) ? rawObj[sec] : [];
+          out[sec] = arr.slice(0, maxLines).map((line) => String(line ?? '').slice(0, WORKLOG_LINE_MAX_LEN));
+        }
+        return out;
+      };
+
+      // 2) 블록별 로그 정규화 + 누락일 + 누계 정합 검증 (O(N) 누적 + firstDivergence 분리 + WD-165 alignToOriginal 보정)
+      const simLogsMap = new Map();
+      const preparedLogs = [];
+      const mismatches = [];
+      const adjustments = [];
+      let propagatedCount = 0;
+      let adjustedDays = 0;
+      const nowIso = nowD.toISOString();
+
+      const runPrev = {
+        quantities: { ...nextMaster.opening.quantities },
+        crew: { ...nextMaster.opening.crew },
+        equip: { ...nextMaster.opening.equip },
+        material: { ...nextMaster.opening.material },
+      };
+      const lastDiffOffset = new Map(); // `${kind}:${key}` -> number
+
+      const checkKind = (kind, dateStr, rawObj, keyChecker, prevField, todayField, outTodayMap, outAdjMap) => {
+        for (const [k, v] of Object.entries(rawObj || {})) {
+          if (!keyChecker(k)) {
+            unknownSets[kind].add(k);
+            continue;
+          }
+          const origPrev = parseWorklogNum(v && v[prevField], warnings, `${dateStr}.${kind}.${k}.${prevField}`);
+          const todayV = parseWorklogNum(v && v[todayField], warnings, `${dateStr}.${kind}.${k}.${todayField}`);
+          const compPrev = parseWorklogNum(runPrev[kind][k] || 0);
+          const diff = roundWorklog6(origPrev - compPrev);
+          const idKey = `${kind}:${k}`;
+          const prevOffset = lastDiffOffset.get(idKey) || 0;
+          if (Math.abs(diff) > 1e-6) {
+            if (alignToOriginal) {
+              mismatches.push({
+                date: dateStr,
+                kind,
+                key: k,
+                original: origPrev,
+                computed: compPrev,
+                firstDivergence: true,
+              });
+              outAdjMap[k] = diff;
+              adjustments.push({
+                date: dateStr,
+                kind,
+                key: k,
+                original: origPrev,
+                computedBefore: compPrev,
+                delta: diff,
+              });
+              if (origPrev < 0) {
+                warnings.push(`음수 전일누계 보정(${dateStr} ${kind}.${k}: ${origPrev})`);
+              }
+              // 보정값이 해당 날짜 전일누계부터 즉시 반영되어 이후 누계는 원본과 일치
+              runPrev[kind][k] = roundWorklog6(origPrev + todayV);
+            } else {
+              if (Math.abs(diff - prevOffset) > 1e-6) {
+                mismatches.push({
+                  date: dateStr,
+                  kind,
+                  key: k,
+                  original: origPrev,
+                  computed: compPrev,
+                  firstDivergence: true,
+                });
+                lastDiffOffset.set(idKey, diff);
+              } else {
+                propagatedCount++;
+              }
+              runPrev[kind][k] = roundWorklog6(compPrev + todayV);
+            }
+          } else {
+            if (!alignToOriginal && prevOffset !== 0) {
+              lastDiffOffset.set(idKey, 0);
+            }
+            runPrev[kind][k] = roundWorklog6(compPrev + todayV);
+          }
+          if (todayV !== 0) outTodayMap[k] = todayV;
+        }
+      };
+
+      for (const blk of rawBlocks) {
+        const dateStr = String(blk.date).trim();
+        const logQuantities = {};
+        const logCrew = {};
+        const logEquip = {};
+        const logMaterial = {};
+        const adjQuantities = {};
+        const adjCrew = {};
+        const adjEquip = {};
+        const adjMaterial = {};
+        checkKind('quantities', dateStr, blk.quantities, (k) => qByKey.has(k), 'prevCum', 'today', logQuantities, adjQuantities);
+        checkKind('crew', dateStr, blk.crew, (k) => crewSet.has(k), 'prev', 'today', logCrew, adjCrew);
+        checkKind('equip', dateStr, blk.equip, (k) => equipSet.has(k), 'prev', 'today', logEquip, adjEquip);
+        checkKind('material', dateStr, blk.material, (k) => mByName.has(k), 'prevCum', 'today', logMaterial, adjMaterial);
+
+        const hasAdj =
+          Object.keys(adjQuantities).length > 0 ||
+          Object.keys(adjCrew).length > 0 ||
+          Object.keys(adjEquip).length > 0 ||
+          Object.keys(adjMaterial).length > 0;
+        if (hasAdj) adjustedDays++;
+
+        const progress = {};
+        if (blk.progress && typeof blk.progress === 'object') {
+          for (const k of ['monthPlan', 'monthActual', 'cumPlan', 'cumActual', 'prevMonthBasePct', 'monthTargetPct', 'daysElapsed']) {
+            if (blk.progress[k] !== undefined && blk.progress[k] !== null && blk.progress[k] !== '') {
+              progress[k] = parseWorklogNum(blk.progress[k], warnings, `${dateStr}.progress.${k}`);
+            }
+          }
+          for (const k of ['prevMonthBaseLabel', 'monthLabel']) {
+            if (typeof blk.progress[k] === 'string') progress[k] = blk.progress[k].slice(0, 40);
+          }
+        }
+        const savedLog = {
+          date: dateStr,
+          weather: typeof blk.weather === 'string' ? blk.weather.slice(0, 40) : '',
+          tempMin: (blk.tempMin !== undefined && blk.tempMin !== null && blk.tempMin !== '') ? parseWorklogNum(blk.tempMin, warnings, `${dateStr}.tempMin`) : null,
+          tempMax: (blk.tempMax !== undefined && blk.tempMax !== null && blk.tempMax !== '') ? parseWorklogNum(blk.tempMax, warnings, `${dateStr}.tempMax`) : null,
+          rain: (blk.rain !== undefined && blk.rain !== null && blk.rain !== '') ? parseWorklogNum(blk.rain, warnings, `${dateStr}.rain`) : null,
+          progress,
+          workToday: truncateSectionLines(blk.workToday, WORKLOG_TODAY_MAX_LINES),
+          workPrevOverride: null,
+          quantities: logQuantities,
+          crew: logCrew,
+          equip: logEquip,
+          material: logMaterial,
+          updatedAt: nowIso,
+          updatedBy: 'import-history',
+        };
+        if (hasAdj) {
+          const prevAdjustObj = {};
+          if (Object.keys(adjQuantities).length > 0) prevAdjustObj.quantities = adjQuantities;
+          if (Object.keys(adjCrew).length > 0) prevAdjustObj.crew = adjCrew;
+          if (Object.keys(adjEquip).length > 0) prevAdjustObj.equip = adjEquip;
+          if (Object.keys(adjMaterial).length > 0) prevAdjustObj.material = adjMaterial;
+          savedLog.prevAdjust = prevAdjustObj;
+          savedLog.prevAdjustNote = `import-history ${nowIso}, 원본 누계에 일치`;
+        }
+        simLogsMap.set(dateStr, savedLog);
+        preparedLogs.push({ dateStr, savedLog, origWorkPrev: blk.workPrev || {} });
+      }
+
+      // 누락일 계산 (첫 블록 ~ 마지막 블록 사이 빠진 날짜)
+      const missingDates = [];
+      {
+        const [y1, m1, d1] = String(firstBlk.date).split('-').map(Number);
+        const [y2, m2, d2] = String(lastBlk.date).split('-').map(Number);
+        const cur = new Date(Date.UTC(y1, m1 - 1, d1));
+        const end = new Date(Date.UTC(y2, m2 - 1, d2));
+        while (cur <= end) {
+          const ymd = cur.toISOString().slice(0, 10);
+          if (!seenDates.has(ymd)) missingDates.push(ymd);
+          cur.setUTCDate(cur.getUTCDate() + 1);
+        }
+      }
+
+      // 전일 작업내용 diff 날짜 수 계산
+      let workPrevDiffDays = 0;
+      for (const { dateStr, origWorkPrev } of preparedLogs) {
+        const compPrev = computeWorkPrev(dateStr, simLogsMap, nextMaster);
+        let diff = false;
+        for (const sec of (nextMaster.sections || [])) {
+          const a = Array.isArray(origWorkPrev[sec]) ? origWorkPrev[sec].map((s) => String(s ?? '').trim()) : [];
+          const b = Array.isArray(compPrev[sec]) ? compPrev[sec].map((s) => String(s ?? '').trim()) : [];
+          while (a.length && a[a.length - 1] === '') a.pop();
+          while (b.length && b[b.length - 1] === '') b.pop();
+          if (a.length !== b.length || a.some((v, idx) => v !== b[idx])) {
+            diff = true;
+            break;
+          }
+        }
+        if (diff) workPrevDiffDays++;
+      }
+
+      const unknownKeys = {
+        quantities: Array.from(unknownSets.quantities),
+        crew: Array.from(unknownSets.crew),
+        equip: Array.from(unknownSets.equip),
+        material: Array.from(unknownSets.material),
+      };
+      for (const [knd, arr] of Object.entries(unknownKeys)) {
+        if (arr.length > 0) warnings.push(`마스터에 없는 ${knd} 키 ${arr.length}건 제외됨`);
+      }
+
+      const mismatchesRemaining = alignToOriginal ? 0 : (mismatches.length + propagatedCount);
+      const report = {
+        blocks: preparedLogs.length,
+        dateRange: { from: String(firstBlk.date), to: String(lastBlk.date) },
+        missingDates,
+        knownCounts: {
+          quantities: qByKey.size,
+          crew: crewSet.size,
+          equip: equipSet.size,
+          material: mByName.size,
+        },
+        alignToOriginal,
+        mismatches,
+        propagatedCount,
+        adjustments,
+        adjustedDays,
+        mismatchesRemaining,
+        unknownKeys,
+        workPrevDiffDays,
+      };
+
+      if (dryRun) {
+        return json(res, 200, { ok: true, dryRun: true, report, warnings });
+      }
+
+      // 3) 실제 적용 (409 체크 + 백업 + 원자적 쓰기 + 롤백)
+      const existingLogs = fs.existsSync(WORKLOG_LOGS_DIR)
+        ? fs.readdirSync(WORKLOG_LOGS_DIR).filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f))
+        : [];
+      if (existingLogs.length > 0 && !doReplace) {
+        return json(res, 409, {
+          error: `기존 작업일지 로그(${existingLogs.length}건)가 있습니다. 백업 후 교체하려면 replace: true를 사용하세요.`,
+          existingCount: existingLogs.length,
+        });
+      }
+
+      let backupDir = null;
+      let prevExistingAdjCount = 0;
+      if (doReplace && (existingLogs.length > 0 || fs.existsSync(WORKLOG_MASTER_FILE))) {
+        for (const lf of existingLogs) {
+          try {
+            const o = JSON.parse(fs.readFileSync(path.join(WORKLOG_LOGS_DIR, lf), 'utf8'));
+            if (o && o.prevAdjust && typeof o.prevAdjust === 'object') {
+              for (const cm of Object.values(o.prevAdjust)) {
+                if (cm && typeof cm === 'object') prevExistingAdjCount += Object.keys(cm).length;
+              }
+            }
+          } catch { }
+        }
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        backupDir = path.join(WORKLOG_DIR, `backup_${stamp}_${crypto.randomBytes(2).toString('hex')}`);
+        fs.mkdirSync(backupDir, { recursive: true });
+        if (fs.existsSync(WORKLOG_MASTER_FILE)) {
+          fs.renameSync(WORKLOG_MASTER_FILE, path.join(backupDir, 'master.json'));
+        }
+        if (fs.existsSync(WORKLOG_LOGS_DIR)) {
+          fs.renameSync(WORKLOG_LOGS_DIR, path.join(backupDir, 'logs'));
+        }
+        if (fs.existsSync(WORKLOG_ADJUST_LOG_FILE)) {
+          fs.copyFileSync(WORKLOG_ADJUST_LOG_FILE, path.join(backupDir, 'adjust_log.jsonl'));
+        }
+      }
+
+      try {
+        if (body._forceRollbackTest === true) {
+          throw new Error('롤백 테스트 강제 오류');
+        }
+        fs.mkdirSync(WORKLOG_LOGS_DIR, { recursive: true });
+        nextMaster.updatedAt = new Date().toISOString();
+        if (Array.isArray(nextMaster.qtree)) {
+          const inTree = new Set(collectQtreeLeafKeys(nextMaster.qtree));
+          const missing = (nextMaster.quantities || []).filter((q) => !inTree.has(q.key));
+          if (missing.length > 0) {
+            let uncat = nextMaster.qtree.find((n) => !n.key && n.label === '미분류');
+            if (!uncat) {
+              uncat = { id: `g-${crypto.randomBytes(3).toString('hex')}`, label: '미분류', children: [] };
+              nextMaster.qtree.push(uncat);
+            }
+            for (const mq of missing) uncat.children.push({ key: mq.key });
+          }
+        }
+        writeJsonAtomicSync(WORKLOG_MASTER_FILE, nextMaster);
+
+        const dirtyMonthsSet = new Set();
+        for (const { dateStr, savedLog } of preparedLogs) {
+          const logPath = safeJoinWorklog(WORKLOG_LOGS_DIR, `${dateStr}.json`);
+          if (!logPath) throw new Error(`잘못된 로그 경로: ${dateStr}`);
+          writeJsonAtomicSync(logPath, savedLog);
+          dirtyMonthsSet.add(dateStr.slice(0, 7));
+        }
+
+        // .dirty.json 에 해당 월들 표시 (적용 응답은 월별 엑셀 동기화를 기다리지 않음)
+        const dirtyState = readWorklogDirtyState();
+        const prevDirty = new Set(dirtyState.dirtyMonths || []);
+        for (const ym of dirtyMonthsSet) prevDirty.add(ym);
+        const dirtyMonths = Array.from(prevDirty).sort();
+        writeWorklogDirtyState({
+          dirtyMonths,
+          state: dirtyMonths.length ? 'pending' : 'ok',
+          lastSyncAt: dirtyState.lastSyncAt,
+          lastError: dirtyState.lastError,
+        });
+
+        const adjLines = [];
+        if (doReplace && prevExistingAdjCount > 0) {
+          adjLines.push(JSON.stringify({
+            ts: nowIso,
+            source: 'import-history',
+            event: 'reset',
+            message: `이력 교체로 보정 ${prevExistingAdjCount}건 초기화`,
+            by: '관리자',
+          }));
+        }
+        for (const a of adjustments) {
+          adjLines.push(JSON.stringify({
+            ts: nowIso,
+            source: 'import-history',
+            date: a.date,
+            kind: a.kind,
+            key: a.key,
+            original: a.original,
+            computedBefore: a.computedBefore,
+            delta: a.delta,
+            by: '관리자',
+          }));
+        }
+        if (adjLines.length > 0) {
+          fs.appendFileSync(WORKLOG_ADJUST_LOG_FILE, `${adjLines.join('\n')}\n`, 'utf8');
+        }
+
+        return json(res, 200, {
+          ok: true,
+          dryRun: false,
+          written: preparedLogs.length,
+          backupDir: backupDir ? path.basename(backupDir) : null,
+          report,
+          warnings,
+        });
+      } catch (impErr) {
+        if (backupDir && fs.existsSync(backupDir)) {
+          try {
+            if (fs.existsSync(WORKLOG_LOGS_DIR)) fs.rmSync(WORKLOG_LOGS_DIR, { recursive: true, force: true });
+            if (fs.existsSync(WORKLOG_MASTER_FILE)) fs.unlinkSync(WORKLOG_MASTER_FILE);
+            const bkMaster = path.join(backupDir, 'master.json');
+            const bkLogs = path.join(backupDir, 'logs');
+            const bkAdj = path.join(backupDir, 'adjust_log.jsonl');
+            if (fs.existsSync(bkMaster)) fs.renameSync(bkMaster, WORKLOG_MASTER_FILE);
+            if (fs.existsSync(bkLogs)) fs.renameSync(bkLogs, WORKLOG_LOGS_DIR);
+            if (fs.existsSync(bkAdj)) fs.copyFileSync(bkAdj, WORKLOG_ADJUST_LOG_FILE);
+            fs.rmSync(backupDir, { recursive: true, force: true });
+          } catch (rbErr) {
+            console.error('[worklog import-history 롤백 실패]', rbErr && rbErr.message);
+          }
+        }
+        return json(res, 500, { error: impErr && impErr.message ? impErr.message : '이력 가져오기 처리 실패(원복 완료)' });
+      }
+    }
+
+    // 3. GET /api/worklog/logs?from=&to=
+    if (p === '/api/worklog/logs' && req.method === 'GET') {
+      const from = url.searchParams.get('from') || '';
+      const to = url.searchParams.get('to') || '';
+      if (from && !isValidWorklogDate(from)) return json(res, 400, { error: '잘못된 from 날짜 형식입니다.' });
+      if (to && !isValidWorklogDate(to)) return json(res, 400, { error: '잘못된 to 날짜 형식입니다.' });
+      const logsMap = loadAllWorklogLogsMap();
+      const list = [];
+      for (const [d, obj] of logsMap.entries()) {
+        if (from && d < from) continue;
+        if (to && d > to) continue;
+        const filledCount =
+          Object.keys(obj.quantities || {}).length +
+          Object.keys(obj.crew || {}).length +
+          Object.keys(obj.equip || {}).length +
+          Object.keys(obj.material || {}).length;
+        list.push({
+          date: d,
+          updatedAt: obj.updatedAt || null,
+          weather: obj.weather || '',
+          filledCount,
+        });
+      }
+      return json(res, 200, { ok: true, logs: list, excelSync: readWorklogDirtyState() });
+    }
+
+    // 4. GET /api/worklog/excel/:ym
+    const mExcel = p.match(/^\/api\/worklog\/excel\/([^/]+)$/);
+    if (mExcel && req.method === 'GET') {
+      let ym;
+      try { ym = decodeURIComponent(mExcel[1]); } catch { return json(res, 400, { error: '잘못된 월 파라미터' }); }
+      if (!isValidWorklogMonth(ym)) {
+        return json(res, 400, { error: '월 형식이 올바르지 않습니다(YYYY-MM).' });
+      }
+      const { exePath } = resolveWdExcelPaths();
+      if (!exePath) {
+        return json(res, 501, { error: '엑셀 출력 엔진(wd-excel)이 설치되지 않았습니다.' });
+      }
+      const logsMap = loadAllWorklogLogsMap();
+      const hasMonthLogs = Array.from(logsMap.keys()).some((d) => d.startsWith(ym + '-'));
+      if (!hasMonthLogs) {
+        return json(res, 404, { error: `${ym}월에 저장된 작업일지가 없습니다.` });
+      }
+      const excelPath = safeJoinWorklog(WORKLOG_EXCEL_DIR, `작업일지_${ym}.xlsx`);
+      if (!excelPath) return json(res, 400, { error: '잘못된 경로입니다.' });
+
+      const dirty = readWorklogDirtyState();
+      if (dirty.dirtyMonths.includes(ym) || !fs.existsSync(excelPath)) {
+        const syncRes = await syncWorklogMonthExcel(ym);
+        if (syncRes.state === 'disabled') {
+          return json(res, 501, { error: '엑셀 출력 엔진(wd-excel)이 설치되지 않았습니다.' });
+        }
+        if (syncRes.state === 'locked' && !fs.existsSync(excelPath)) {
+          return json(res, 423, { error: '엑셀 파일이 잠겨 있어 생성할 수 없습니다.' });
+        }
+      }
+      if (!fs.existsSync(excelPath)) {
+        return json(res, 404, { error: '월별 엑셀 파일을 찾을 수 없습니다.' });
+      }
+      const buf = fs.readFileSync(excelPath);
+      const fname = encodeURIComponent(`작업일지_${ym}.xlsx`);
+      res.writeHead(200, {
+        'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'Content-Disposition': `attachment; filename*=UTF-8''${fname}`,
+        'Content-Length': buf.length,
+        'Cache-Control': 'no-store',
+      });
+      res.end(buf);
+      return;
+    }
+
+    // 5. /api/worklog/logs/:date(/xlsx|/print)?
+    const mDate = p.match(/^\/api\/worklog\/logs\/([^/]+?)(?:\/(xlsx|print))?$/);
+    if (mDate) {
+      let dateStr;
+      try { dateStr = decodeURIComponent(mDate[1]); } catch { return json(res, 400, { error: '잘못된 날짜 파라미터' }); }
+      if (!isValidWorklogDate(dateStr)) {
+        return json(res, 400, { error: '날짜 형식이 올바르지 않습니다(YYYY-MM-DD).' });
+      }
+      const logPath = safeJoinWorklog(WORKLOG_LOGS_DIR, `${dateStr}.json`);
+      if (!logPath) return json(res, 400, { error: '잘못된 경로입니다.' });
+
+      const subAction = mDate[2] || '';
+
+      // 5-a. GET .../xlsx 또는 .../print
+      if ((subAction === 'xlsx' || subAction === 'print') && req.method === 'GET') {
+        const { exePath, tplPath, mapPath } = resolveWdExcelPaths();
+        if (!exePath || !tplPath || !mapPath) {
+          return json(res, 501, { error: '엑셀/인쇄 엔진(wd-excel)이 설치되지 않았습니다.' });
+        }
+        const master = ensureWorklogMaster();
+        const logsMap = loadAllWorklogLogsMap();
+        const logObj = logsMap.get(dateStr) || null;
+        const computed = computeWorklogForDate(dateStr, logsMap, master);
+        const dayPayload = buildWdExcelDayPayload(dateStr, logObj, computed, master);
+
+        const isDry = url.searchParams.get('dry') === '1';
+        const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wd-worklog-one-'));
+        const tmpDayJson = path.join(tmpDir, 'day.json');
+        const tmpOut = path.join(tmpDir, subAction === 'xlsx' ? 'out.xlsx' : 'out.html');
+        try {
+          fs.writeFileSync(tmpDayJson, JSON.stringify(dayPayload), 'utf8');
+          const cmd = subAction === 'xlsx' ? 'fill' : 'render-html';
+          const cliRes = await runWdExcelCli([
+            cmd,
+            '--template', tplPath,
+            '--map', mapPath,
+            '--data', tmpDayJson,
+            '--out', tmpOut,
+          ], 30000);
+
+          if (isDry) {
+        return json(res, 200, { ok: true, date: dateStr, warnings: cliRes.warnings });
+          }
+
+          const outBuf = fs.readFileSync(tmpOut);
+          if (subAction === 'xlsx') {
+            const fname = encodeURIComponent(`작업일지_${dateStr}.xlsx`);
+            res.writeHead(200, {
+              'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+              'Content-Disposition': `attachment; filename*=UTF-8''${fname}`,
+              'Content-Length': outBuf.length,
+              'Cache-Control': 'no-store',
+            });
+            res.end(outBuf);
+          } else {
+            res.writeHead(200, {
+              'Content-Type': 'text/html; charset=utf-8',
+              'Content-Length': outBuf.length,
+              'Cache-Control': 'no-store',
+            });
+            res.end(outBuf);
+          }
+          return;
+        } catch (e) {
+          if (e && e.code === 'WD_EXCEL_MISSING') {
+            return json(res, 501, { error: e.message });
+          }
+          return json(res, 500, { error: e.message || '출력 생성 실패' });
+        } finally {
+          try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { }
+        }
+      }
+
+      // 5-b. GET /api/worklog/logs/:date
+      if (!subAction && req.method === 'GET') {
+        const master = ensureWorklogMaster();
+        const logsMap = loadAllWorklogLogsMap();
+        const exists = logsMap.has(dateStr);
+        const logObj = exists ? logsMap.get(dateStr) : {
+          date: dateStr,
+          weather: '',
+          tempMin: null,
+          tempMax: null,
+          rain: null,
+          progress: {},
+          workToday: normalizeWorkLinesObj({}, master.sections || []),
+          workPrevOverride: null,
+          quantities: {},
+          crew: {},
+          equip: {},
+          material: {},
+        };
+        const computed = computeWorklogForDate(dateStr, logsMap, master);
+        const adjust = logObj && logObj.prevAdjust
+          ? { prevAdjust: logObj.prevAdjust, note: logObj.prevAdjustNote || '' }
+          : null;
+        return json(res, 200, {
+          ok: true,
+          exists,
+          log: logObj,
+          computed,
+          adjust,
+          master,
+          excelSync: readWorklogDirtyState(),
+        });
+      }
+
+      // 5-c. PUT /api/worklog/logs/:date
+      if (!subAction && req.method === 'PUT') {
+        let body;
+        try {
+          body = await readBody(req, WORKLOG_MAX_BODY_BYTES);
+        } catch (e) {
+          return json(res, e.message === 'too large' ? 413 : 400, { error: '잘못된 요청 본문입니다.' });
+        }
+        const master = ensureWorklogMaster();
+        const { normalized, warnings } = validateAndNormalizeWorklogBody(body, master);
+        // WD-165: 기존 기록의 prevAdjust / prevAdjustNote 는 서버가 보존 (클라이언트 본문에서 받지 않음)
+        let prevAdjust = null;
+        let prevAdjustNote = null;
+        if (fs.existsSync(logPath)) {
+          try {
+            const prevRaw = JSON.parse(fs.readFileSync(logPath, 'utf8'));
+            if (prevRaw && prevRaw.prevAdjust && typeof prevRaw.prevAdjust === 'object') {
+              prevAdjust = prevRaw.prevAdjust;
+            }
+            if (prevRaw && typeof prevRaw.prevAdjustNote === 'string' && prevRaw.prevAdjustNote) {
+              prevAdjustNote = prevRaw.prevAdjustNote;
+            }
+          } catch { }
+        }
+        const savedLog = {
+          date: dateStr,
+          ...normalized,
+          updatedAt: new Date().toISOString(),
+          updatedBy: authed(req) ? 'admin' : 'office',
+        };
+        if (prevAdjust) savedLog.prevAdjust = prevAdjust;
+        if (prevAdjustNote) savedLog.prevAdjustNote = prevAdjustNote;
+        writeJsonAtomicSync(logPath, savedLog);
+
+        const logsMap = loadAllWorklogLogsMap();
+        const ym = dateStr.slice(0, 7);
+        markWorklogDirtyFromMonth(ym, logsMap);
+        const excelSync = await syncWorklogMonthExcel(ym);
+        enqueueWorklogDirtySync();
+
+        const computed = computeWorklogForDate(dateStr, logsMap, master);
+        const adjust = savedLog.prevAdjust
+          ? { prevAdjust: savedLog.prevAdjust, note: savedLog.prevAdjustNote || '' }
+          : null;
+        return json(res, 200, {
+          ok: true,
+          log: savedLog,
+          computed,
+          adjust,
+          warnings,
+          excelSync,
+        });
+      }
+
+      // 5-d. DELETE /api/worklog/logs/:date
+      if (!subAction && req.method === 'DELETE') {
+        if (!fs.existsSync(logPath)) {
+          return json(res, 404, { error: '해당 날짜의 작업일지가 없습니다.' });
+        }
+        const delWarnings = [];
+        try {
+          const oldObj = JSON.parse(fs.readFileSync(logPath, 'utf8'));
+          if (oldObj && oldObj.prevAdjust && typeof oldObj.prevAdjust === 'object') {
+            let adjCount = 0;
+            for (const catMap of Object.values(oldObj.prevAdjust)) {
+              if (catMap && typeof catMap === 'object') {
+                adjCount += Object.keys(catMap).length;
+              }
+            }
+            if (adjCount > 0) {
+              delWarnings.push(`이 날짜의 누계 보정 ${adjCount}건이 함께 삭제되어 이후 누계가 바뀝니다`);
+            }
+          }
+        } catch { }
+        fs.unlinkSync(logPath);
+        const logsMap = loadAllWorklogLogsMap();
+        const ym = dateStr.slice(0, 7);
+        markWorklogDirtyFromMonth(ym, logsMap);
+        const excelSync = await syncWorklogMonthExcel(ym);
+        enqueueWorklogDirtySync();
+        return json(res, 200, { ok: true, date: dateStr, excelSync, warnings: delWarnings });
+      }
+    }
+
+    return json(res, 404, { error: '요청한 작업일지 API 엔드포인트를 찾을 수 없습니다.' });
+  } catch (err) {
+    const status = err && err.statusCode ? err.statusCode : 500;
+    return json(res, status, { error: err && err.message ? err.message : '작업일지 처리 오류' });
+  }
+}
+
 async function handle(req, res) {
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
@@ -3343,6 +5917,11 @@ async function handle(req, res) {
 
   if (p.startsWith('/api/files/') && (req.method === 'GET' || req.method === 'HEAD')) {
     return json(res, 404, { error: '파일을 찾을 수 없습니다.' });
+  }
+
+  // --- 작업일지 (WD-147) API: 데이터 모델·누계/승계·월별 엑셀 자동 동기화·인쇄 HTML ---
+  if (p.startsWith('/api/worklog')) {
+    return await handleWorklogApi(req, res, p, url);
   }
 
   // --- 공문작성 (WD-89) API ---
@@ -6092,6 +8671,8 @@ async function handle(req, res) {
     rel = 'files.html';
   } else if (p === '/gongmun' || p === '/gongmun/' || p === '/gongmun.html') {
     rel = 'gongmun.html';
+  } else if (p === '/worklog' || p === '/worklog/' || p === '/worklog.html') {
+    rel = 'worklog.html';
   } else {
     rel = decodeURIComponent(p.slice(1));
   }
