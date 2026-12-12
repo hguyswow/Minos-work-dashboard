@@ -2794,7 +2794,11 @@ function ensureWorklogMaster() {
   if (fs.existsSync(WORKLOG_MASTER_FILE)) {
     const raw = fs.readFileSync(WORKLOG_MASTER_FILE, 'utf8');
     const parsed = JSON.parse(raw);
-    return migrateWorklogMasterV2(parsed, true);
+    const master = migrateWorklogMasterV2(parsed, true);
+    if (master && master.seal && typeof master.seal === 'object') {
+      master.seal = coerceLegacySealToMm(master.seal);
+    }
+    return master;
   }
 
   const { tplPath, mapPath } = resolveWdExcelPaths();
@@ -3852,18 +3856,35 @@ function parseWorklogSealImage(dataUrl) {
   return { buf, ext: isPng ? 'png' : 'jpg', mime: isPng ? 'image/png' : 'image/jpeg' };
 }
 
+function coerceLegacySealToMm(seal) {
+  if (!seal || typeof seal !== 'object') return seal;
+  const rawMm = Number(seal.wMm);
+  const wMm = (Number.isFinite(rawMm) && rawMm >= 5 && rawMm <= 60)
+    ? Math.round(rawMm * 10) / 10
+    : 18;
+  const xPct = Number.isFinite(Number(seal.xPct)) ? Math.max(0, Math.min(100, Number(seal.xPct))) : 78;
+  const yPct = Number.isFinite(Number(seal.yPct)) ? Math.max(0, Math.min(100, Number(seal.yPct))) : 86;
+  return {
+    enabled: seal.enabled !== undefined ? Boolean(seal.enabled) : true,
+    xPct: Math.round(xPct * 100) / 100,
+    yPct: Math.round(yPct * 100) / 100,
+    wMm,
+    page: 'last',
+  };
+}
+
 function normalizeWorklogSealPos(raw, prevSeal) {
   const base = (prevSeal && typeof prevSeal === 'object')
-    ? prevSeal
-    : { enabled: true, xPct: 78, yPct: 86, wPct: 12, page: 'last' };
+    ? coerceLegacySealToMm(prevSeal)
+    : { enabled: true, xPct: 78, yPct: 86, wMm: 18, page: 'last' };
   const xPct = raw && raw.xPct !== undefined ? Number(raw.xPct) : Number(base.xPct);
   const yPct = raw && raw.yPct !== undefined ? Number(raw.yPct) : Number(base.yPct);
-  const wPct = raw && raw.wPct !== undefined ? Number(raw.wPct) : Number(base.wPct);
+  const wMmRaw = raw && raw.wMm !== undefined ? Number(raw.wMm) : Number(base.wMm);
   const enabled = raw && raw.enabled !== undefined ? Boolean(raw.enabled) : Boolean(base.enabled);
   if (
     !Number.isFinite(xPct) || xPct < 0 || xPct > 100
     || !Number.isFinite(yPct) || yPct < 0 || yPct > 100
-    || !Number.isFinite(wPct) || wPct < 3 || wPct > 40
+    || !Number.isFinite(wMmRaw) || wMmRaw < 5 || wMmRaw > 60
   ) {
     return null;
   }
@@ -3871,14 +3892,16 @@ function normalizeWorklogSealPos(raw, prevSeal) {
     enabled,
     xPct: Math.round(xPct * 100) / 100,
     yPct: Math.round(yPct * 100) / 100,
-    wPct: Math.round(wPct * 100) / 100,
+    wMm: Math.round(wMmRaw * 10) / 10,
     page: 'last',
   };
 }
 
 function injectSealIntoPrintHtml(htmlText, master) {
-  const seal = master && master.seal;
-  if (!seal || !seal.enabled) return null;
+  const rawSeal = master && master.seal;
+  if (!rawSeal) return null;
+  const seal = coerceLegacySealToMm(rawSeal);
+  if (!seal.enabled) return null;
   const fileInfo = findWorklogSealFile();
   if (!fileInfo) return null;
   let b64;
@@ -3890,8 +3913,11 @@ function injectSealIntoPrintHtml(htmlText, master) {
   const dataUri = `data:${fileInfo.mime};base64,${b64}`;
   const xPct = Math.max(0, Math.min(100, Number(seal.xPct) || 78));
   const yPct = Math.max(0, Math.min(100, Number(seal.yPct) || 86));
-  const wPct = Math.max(3, Math.min(40, Number(seal.wPct) || 12));
-  const sealCss = `\n.page.wd-seal-page{position:relative;}\n.wd-seal{position:absolute;left:${xPct}%;top:${yPct}%;width:${wPct}%;height:auto;pointer-events:none;z-index:5;-webkit-print-color-adjust:exact;print-color-adjust:exact;}\n@media print{.wd-seal{-webkit-print-color-adjust:exact;print-color-adjust:exact;}}\n`;
+  const wMm = Math.max(5, Math.min(60, Number(seal.wMm) || 18));
+  const zoomMatch = htmlText.match(/\.page\s*\{[^}]*?\bzoom:\s*([0-9.]+)/);
+  const pageScale = zoomMatch && Number(zoomMatch[1]) > 0 ? Number(zoomMatch[1]) : 0.57;
+  const cssWidthMm = (wMm / pageScale).toFixed(3);
+  const sealCss = `\n.page.wd-seal-page{position:relative;}\n.wd-seal{position:absolute;left:${xPct}%;top:${yPct}%;width:${cssWidthMm}mm;height:auto;pointer-events:none;z-index:5;-webkit-print-color-adjust:exact;print-color-adjust:exact;}\n@media print{.wd-seal{-webkit-print-color-adjust:exact;print-color-adjust:exact;}}\n`;
   let out = htmlText.replace('</style>', `${sealCss}</style>`);
   const imgTag = `<img class="wd-seal" src="${dataUri}" alt="">`;
   let injected = 0;
@@ -4106,7 +4132,7 @@ async function handleWorklogApi(req, res, p, url) {
 
       const master = ensureWorklogMaster();
       master.seal = normalizeWorklogSealPos({ enabled: true }, master.seal)
-        || { enabled: true, xPct: 78, yPct: 86, wPct: 12, page: 'last' };
+        || { enabled: true, xPct: 78, yPct: 86, wMm: 18, page: 'last' };
       master.updatedAt = new Date().toISOString();
       writeJsonAtomicSync(WORKLOG_MASTER_FILE, master);
       return json(res, 200, { ok: true, seal: master.seal, mime: parsed.mime, sealHasImage: true });
@@ -4122,7 +4148,7 @@ async function handleWorklogApi(req, res, p, url) {
       const master = ensureWorklogMaster();
       const nextSeal = normalizeWorklogSealPos(body, master.seal);
       if (!nextSeal) {
-        return json(res, 400, { error: '도장 좌표/크기 범위가 올바르지 않습니다 (x/y: 0~100, w: 3~40).' });
+        return json(res, 400, { error: '도장 좌표/크기 범위가 올바르지 않습니다 (x/y: 0~100, wMm: 5~60).' });
       }
       master.seal = nextSeal;
       master.updatedAt = new Date().toISOString();

@@ -929,8 +929,8 @@
           <input id="chk-seal-enabled" type="checkbox"> 표시
         </label>
         <label style="display:inline-flex; align-items:center; gap:0.3rem;">
-          크기 <input id="rng-seal-size" type="range" min="3" max="40" step="0.5" value="12" style="width:90px;">
-          <span id="lbl-seal-size">12%</span>
+          지름(mm) <input id="rng-seal-size" type="range" min="5" max="60" step="0.5" value="18" style="width:90px;">
+          <input id="inp-seal-mm" type="number" min="5" max="60" step="0.5" value="18" style="width:58px; padding:1px 4px;">
         </label>
         <button id="btn-seal-reset" class="btn sm" type="button">위치 초기화</button>
         <button id="btn-seal-delete" class="btn sm danger" type="button">도장 삭제</button>
@@ -2206,10 +2206,20 @@
     }
 
     let _sealSaveTimer = 0;
+    // 엔진 @page(render_html.rs): A4 폭 210mm - 좌우 여백(0.39in + 0.31496in = 17.906mm) = 192.094mm
+    const SEAL_PRINTABLE_WIDTH_MM = 210 - (0.39 + 0.31496) * 25.4;
+    function getSealWMm(seal) {
+      const n = seal ? Number(seal.wMm) : NaN;
+      return (Number.isFinite(n) && n >= 5 && n <= 60) ? Math.round(n * 10) / 10 : 18;
+    }
+    function sealWidthPctFromMm(wMm) {
+      return Math.round((wMm / SEAL_PRINTABLE_WIDTH_MM) * 10000) / 100;
+    }
+
     function syncSealPanelUI() {
       const chk = document.getElementById('chk-seal-enabled');
       const rng = document.getElementById('rng-seal-size');
-      const lbl = document.getElementById('lbl-seal-size');
+      const numInp = document.getElementById('inp-seal-mm');
       const btnDel = document.getElementById('btn-seal-delete');
       const btnReset = document.getElementById('btn-seal-reset');
       const seal = S.master && S.master.seal;
@@ -2217,12 +2227,15 @@
         chk.checked = Boolean(seal && seal.enabled);
         chk.disabled = !S.sealHasImage;
       }
-      const wVal = seal && Number.isFinite(Number(seal.wPct)) ? Number(seal.wPct) : 12;
+      const wVal = getSealWMm(seal);
       if (rng) {
         rng.value = String(wVal);
         rng.disabled = !S.sealHasImage;
       }
-      if (lbl) lbl.textContent = `${wVal}%`;
+      if (numInp) {
+        numInp.value = String(wVal);
+        numInp.disabled = !S.sealHasImage;
+      }
       if (btnDel) btnDel.disabled = !S.sealHasImage;
       if (btnReset) btnReset.disabled = !S.sealHasImage;
     }
@@ -2239,7 +2252,7 @@
             body: JSON.stringify({
               xPct: seal.xPct,
               yPct: seal.yPct,
-              wPct: seal.wPct,
+              wMm: getSealWMm(seal),
               enabled: Boolean(seal.enabled),
             }),
           });
@@ -2273,6 +2286,10 @@
         layer.replaceChildren();
         return;
       }
+      const wMm = getSealWMm(seal);
+      seal.wMm = wMm;
+      const wPctDisplay = sealWidthPctFromMm(wMm);
+
       const rows = Array.from(sheet.querySelectorAll('tr[data-row]'));
       const p2Row = rows.find((tr) => Number(tr.getAttribute('data-row') || 0) >= 64);
       const p2Top = p2Row ? p2Row.offsetTop : Math.round(sheet.offsetHeight * 0.5);
@@ -2288,7 +2305,7 @@
       const box = el('div', {
         id: 'wd-seal-box',
         class: S.isAdmin ? 'wd-seal-box editable' : 'wd-seal-box',
-        style: `left:${seal.xPct}%;top:${seal.yPct}%;width:${seal.wPct}%;`,
+        style: `left:${seal.xPct}%;top:${seal.yPct}%;width:${wPctDisplay}%;`,
       });
       const img = el('img', {
         id: 'wd-seal-img',
@@ -2299,7 +2316,7 @@
       box.appendChild(img);
 
       if (S.isAdmin) {
-        const handle = el('div', { id: 'wd-seal-resize', class: 'wd-seal-resize', title: '크기 조절' });
+        const handle = el('div', { id: 'wd-seal-resize', class: 'wd-seal-resize', title: '크기 조절 (mm)' });
         box.appendChild(handle);
 
         let dragMode = null; // 'move' | 'resize'
@@ -2307,7 +2324,7 @@
         let startY = 0;
         let baseX = 0;
         let baseY = 0;
-        let baseW = 12;
+        let baseWMm = 18;
 
         box.addEventListener('pointerdown', (e) => {
           if (e.target === handle) return;
@@ -2325,7 +2342,7 @@
           dragMode = 'resize';
           startX = e.clientX;
           startY = e.clientY;
-          baseW = Number(seal.wPct) || 12;
+          baseWMm = getSealWMm(seal);
           handle.setPointerCapture(e.pointerId);
         });
 
@@ -2336,18 +2353,20 @@
           const dxPct = ((e.clientX - startX) / rect.width) * 100;
           const dyPct = ((e.clientY - startY) / rect.height) * 100;
           if (dragMode === 'move') {
-            const curW = Number(seal.wPct) || 12;
-            seal.xPct = Math.round(Math.max(0, Math.min(100 - curW, baseX + dxPct)) * 100) / 100;
+            const curWPct = sealWidthPctFromMm(getSealWMm(seal));
+            seal.xPct = Math.round(Math.max(0, Math.min(100 - curWPct, baseX + dxPct)) * 100) / 100;
             seal.yPct = Math.round(Math.max(0, Math.min(95, baseY + dyPct)) * 100) / 100;
             box.style.left = `${seal.xPct}%`;
             box.style.top = `${seal.yPct}%`;
           } else if (dragMode === 'resize') {
-            seal.wPct = Math.round(Math.max(3, Math.min(40, baseW + dxPct)) * 100) / 100;
-            box.style.width = `${seal.wPct}%`;
+            const dMm = (dxPct / 100) * SEAL_PRINTABLE_WIDTH_MM;
+            const snapped = Math.round(Math.max(5, Math.min(60, baseWMm + dMm)) * 2) / 2;
+            seal.wMm = snapped;
+            box.style.width = `${sealWidthPctFromMm(snapped)}%`;
             const rng = document.getElementById('rng-seal-size');
-            const lbl = document.getElementById('lbl-seal-size');
-            if (rng) rng.value = String(seal.wPct);
-            if (lbl) lbl.textContent = `${seal.wPct}%`;
+            const numInp = document.getElementById('inp-seal-mm');
+            if (rng) rng.value = String(snapped);
+            if (numInp) numInp.value = String(snapped);
           }
         };
         const onUp = () => {
@@ -4822,23 +4841,30 @@
         };
       }
       const rngSealSize = document.getElementById('rng-seal-size');
+      const inpSealMm = document.getElementById('inp-seal-mm');
+      const applySealMmUI = (rawVal, immediate) => {
+        if (!S.master || !S.master.seal) return;
+        const n = Number(rawVal);
+        if (!Number.isFinite(n)) return;
+        const clamped = Math.round(Math.max(5, Math.min(60, n)) * 2) / 2;
+        S.master.seal.wMm = clamped;
+        if (rngSealSize) rngSealSize.value = String(clamped);
+        if (inpSealMm) inpSealMm.value = String(clamped);
+        const box = document.getElementById('wd-seal-box');
+        if (box) box.style.width = `${sealWidthPctFromMm(clamped)}%`;
+        saveSealPos(immediate);
+      };
       if (rngSealSize) {
-        rngSealSize.oninput = () => {
-          if (!S.master || !S.master.seal) return;
-          const v = Number(rngSealSize.value);
-          S.master.seal.wPct = v;
-          const lbl = document.getElementById('lbl-seal-size');
-          if (lbl) lbl.textContent = `${v}%`;
-          const box = document.getElementById('wd-seal-box');
-          if (box) box.style.width = `${v}%`;
-          saveSealPos(false);
-        };
+        rngSealSize.oninput = () => applySealMmUI(rngSealSize.value, false);
+      }
+      if (inpSealMm) {
+        inpSealMm.onchange = () => applySealMmUI(inpSealMm.value, true);
       }
       const btnSealReset = document.getElementById('btn-seal-reset');
       if (btnSealReset) {
         btnSealReset.onclick = async () => {
           if (!S.master) return;
-          S.master.seal = { enabled: true, xPct: 78, yPct: 86, wPct: 12, page: 'last' };
+          S.master.seal = { enabled: true, xPct: 78, yPct: 86, wMm: 18, page: 'last' };
           renderFormSealOverlay();
           syncSealPanelUI();
           await saveSealPos(true);
