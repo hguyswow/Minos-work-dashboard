@@ -1331,6 +1331,10 @@
 
         <!-- 적용 버튼 및 결과 영역 -->
         <div style="margin-top:1.5rem; padding-top:1rem; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:0.8rem; align-items:flex-end;">
+          <label id="ai-worklog-sync-wrap" style="display:none; align-items:center; gap:0.45rem; font-size:0.86rem; cursor:pointer; user-select:none; color:var(--text);">
+            <input id="chk-ai-apply-worklog" type="checkbox">
+            <span>작업일지에도 반영 (작업 내용 → 금일 작업 칸)</span>
+          </label>
           <button id="btn-apply-ai-data" type="button" class="btn primary" style="font-size:1rem; font-weight:700; padding:0.65rem 1.8rem;">🚀 선택한 데이터 대시보드에 적용하기</button>
           <div id="ai-apply-msg-banner" class="msg-banner" style="display:none; width:100%;"></div>
         </div>
@@ -3848,6 +3852,30 @@
       const aiTomorrowSectionsContainer = document.getElementById('ai-tomorrow-sections-container');
       const btnApplyAiData = document.getElementById('btn-apply-ai-data');
       const aiApplyMsgBanner = document.getElementById('ai-apply-msg-banner');
+      const aiWorklogSyncWrap = document.getElementById('ai-worklog-sync-wrap');
+      const chkAiApplyWorklog = document.getElementById('chk-ai-apply-worklog');
+
+      if (chkAiApplyWorklog) {
+        try {
+          chkAiApplyWorklog.checked = localStorage.getItem(siteKey('ai_apply_worklog')) === '1';
+        } catch (_) {
+          chkAiApplyWorklog.checked = false;
+        }
+        chkAiApplyWorklog.addEventListener('change', () => {
+          try {
+            localStorage.setItem(siteKey('ai_apply_worklog'), chkAiApplyWorklog.checked ? '1' : '0');
+          } catch (_) {}
+        });
+      }
+      if (aiWorklogSyncWrap) {
+        api('/api/worklog/master')
+          .then((r) => {
+            if (r && r.ok) aiWorklogSyncWrap.style.display = 'inline-flex';
+          })
+          .catch(() => {
+            aiWorklogSyncWrap.style.display = 'none';
+          });
+      }
 
       // 1. 설정 접기/펼치기 토글
       function setAiSettingsOpen(open) {
@@ -5046,6 +5074,7 @@
                 const N = getExistingSectionCount(targetDate, secKey);
                 replaceDetails.push({
                   date: targetDate,
+                  secKey,
                   secName: secLabels[secKey] || secKey,
                   nCount: N,
                   mCount: M,
@@ -5067,6 +5096,9 @@
           });
           for (const [dt, secs] of Object.entries(byDate)) {
             warnMsg += `• ${dt}: ${secs.join(', ')}\n`;
+          }
+          if (chkAiApplyWorklog && chkAiApplyWorklog.checked && replaceDetails.some((d) => d.secKey === 'work')) {
+            warnMsg += '\n※ 작업일지 금일 작업도 해당 구간이 교체됩니다.\n';
           }
           warnMsg += '\n정말 기존 데이터를 삭제하고 덮어쓰시겠습니까?';
           if (!confirm(warnMsg)) {
@@ -5142,6 +5174,31 @@
           if (tDate !== 'none') await applyDay(tDate, tItems, 'today');
           if (tmDate !== 'none') await applyDay(tmDate, tmItems, 'tomorrow');
 
+          const worklogLines = [];
+          if (chkAiApplyWorklog && chkAiApplyWorklog.checked && aiWorklogSyncWrap && aiWorklogSyncWrap.style.display !== 'none') {
+            const syncWorklogDay = async (targetDate, items, cardKey) => {
+              if (!targetDate || targetDate === 'none' || !items || !Array.isArray(items.work) || items.work.length === 0) return;
+              try {
+                const wMode = getSectionMode(cardKey, 'work') === 'replace' ? 'replace' : 'append';
+                const wRes = await api('/api/worklog/import-work', {
+                  method: 'POST',
+                  body: { date: targetDate, work: items.work, mode: wMode },
+                });
+                const secSummary = Object.entries((wRes && wRes.applied) || {})
+                  .map(([sec, arr]) => `${sec} ${Array.isArray(arr) ? arr.length : 0}줄`)
+                  .join(', ');
+                worklogLines.push(`작업일지 반영 (${targetDate}): ${secSummary || '변경 없음'}`);
+                if (wRes && Array.isArray(wRes.warnings)) {
+                  wRes.warnings.forEach((w) => worklogLines.push(`⚠ 작업일지 경고 (${targetDate}): ${w}`));
+                }
+              } catch (wErr) {
+                worklogLines.push(`⚠ 작업일지 반영 실패 (${targetDate}): ${wErr && wErr.message ? wErr.message : '오류'}`);
+              }
+            };
+            await syncWorklogDay(tDate, tItems, 'today');
+            await syncWorklogDay(tmDate, tmItems, 'tomorrow');
+          }
+
           aiApplyMsgBanner.className = 'msg-banner ok';
           aiApplyMsgBanner.replaceChildren();
           aiApplyMsgBanner.appendChild(el('div', {
@@ -5149,6 +5206,9 @@
             text: '✓ 대시보드 적용 완료!',
           }));
           appliedSummaries.forEach((s) => {
+            aiApplyMsgBanner.appendChild(el('div', { style: 'font-size:0.82rem;', text: '• ' + s }));
+          });
+          worklogLines.forEach((s) => {
             aiApplyMsgBanner.appendChild(el('div', { style: 'font-size:0.82rem;', text: '• ' + s }));
           });
           const homeLink = el('a', {

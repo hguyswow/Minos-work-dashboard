@@ -559,6 +559,7 @@
       justify-content: center;
     }
     .wl-form-paper {
+      position: relative;
       background: #ffffff;
       color: #0f172a;
       padding: 12px;
@@ -566,6 +567,55 @@
       border: 1px solid #cbd5e1;
       box-shadow: 0 4px 16px rgba(15, 23, 42, 0.12);
       display: inline-block;
+    }
+    .seal-panel {
+      display: none;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.45rem 0.7rem;
+      background: var(--card);
+      border: 1px solid var(--accent);
+      border-radius: 8px;
+      margin-bottom: 0.6rem;
+      font-size: 0.82rem;
+    }
+    .form-seal-layer {
+      position: absolute;
+      left: 12px;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .wd-seal-box {
+      position: absolute;
+      box-sizing: border-box;
+      user-select: none;
+      pointer-events: none;
+    }
+    .wd-seal-box.editable {
+      pointer-events: auto;
+      cursor: move;
+      touch-action: none;
+      outline: 1.5px dashed #2563eb;
+      background: rgba(37, 99, 235, 0.04);
+    }
+    .wd-seal-box img {
+      display: block;
+      width: 100%;
+      height: auto;
+      pointer-events: none;
+    }
+    .wd-seal-resize {
+      position: absolute;
+      right: -5px;
+      bottom: -5px;
+      width: 12px;
+      height: 12px;
+      background: #2563eb;
+      border: 1.5px solid #ffffff;
+      border-radius: 2px;
+      cursor: nwse-resize;
+      touch-action: none;
     }
     .wl-sheet td.cell.wl-has-input {
       padding: 0;
@@ -864,16 +914,33 @@
           <button id="btn-form-weather-import" class="btn sm" type="button" style="display:none;">🌤 날씨 가져오기</button>
         </div>
         <div class="form-toolbar-group">
+          <button id="btn-form-seal" class="btn sm" type="button" style="display:none;" title="도장(직인) 이미지 설정">🖋 도장</button>
           <button id="btn-zoom-out" class="btn sm" type="button" title="축소">−</button>
           <button id="btn-zoom-reset" class="btn sm" type="button" title="100%로">100%</button>
           <button id="btn-zoom-in" class="btn sm" type="button" title="확대">+</button>
           <button id="btn-zoom-fit" class="btn sm" type="button" title="창 너비 자동 맞춤">자동맞춤</button>
         </div>
       </div>
+      <div id="form-seal-panel" class="seal-panel wl-noprint">
+        <strong>도장(직인) 설정</strong>
+        <input id="inp-seal-file" type="file" accept="image/png,image/jpeg" style="display:none;">
+        <button id="btn-seal-upload" class="btn sm primary" type="button">이미지 올리기</button>
+        <label style="display:inline-flex; align-items:center; gap:0.25rem; cursor:pointer;">
+          <input id="chk-seal-enabled" type="checkbox"> 표시
+        </label>
+        <label style="display:inline-flex; align-items:center; gap:0.3rem;">
+          크기 <input id="rng-seal-size" type="range" min="3" max="40" step="0.5" value="12" style="width:90px;">
+          <span id="lbl-seal-size">12%</span>
+        </label>
+        <button id="btn-seal-reset" class="btn sm" type="button">위치 초기화</button>
+        <button id="btn-seal-delete" class="btn sm danger" type="button">도장 삭제</button>
+        <span id="lbl-seal-status" class="sub-hint"></span>
+      </div>
       <div id="form-viewport" class="form-viewport">
         <div id="form-paper" class="wl-form-paper">
           <div id="form-style-slot"></div>
           <div id="form-sheet-slot"><div class="form-loading-msg">양식 구조를 불러오는 중...</div></div>
+          <div id="form-seal-layer" class="form-seal-layer" style="display:none;"></div>
         </div>
       </div>
     </section>
@@ -1167,6 +1234,8 @@
       formZoom: 'auto',
       formUnavailable: false,
       formLoaded: false,
+      sealHasImage: false,
+      sealVer: 0,
       formSheetWidthPx: 1226,
       formColgroupNode: null,
       formFixedRows: [],
@@ -1277,6 +1346,7 @@
       }
       if (sheet) sheet.style.zoom = z.toFixed(3);
       if (btnReset) btnReset.textContent = `${Math.round(z * 100)}%`;
+      if (typeof renderFormSealOverlay === 'function') renderFormSealOverlay();
     }
 
     function sanitizeParsedDom(doc) {
@@ -2135,22 +2205,190 @@
       }
     }
 
+    let _sealSaveTimer = 0;
+    function syncSealPanelUI() {
+      const chk = document.getElementById('chk-seal-enabled');
+      const rng = document.getElementById('rng-seal-size');
+      const lbl = document.getElementById('lbl-seal-size');
+      const btnDel = document.getElementById('btn-seal-delete');
+      const btnReset = document.getElementById('btn-seal-reset');
+      const seal = S.master && S.master.seal;
+      if (chk) {
+        chk.checked = Boolean(seal && seal.enabled);
+        chk.disabled = !S.sealHasImage;
+      }
+      const wVal = seal && Number.isFinite(Number(seal.wPct)) ? Number(seal.wPct) : 12;
+      if (rng) {
+        rng.value = String(wVal);
+        rng.disabled = !S.sealHasImage;
+      }
+      if (lbl) lbl.textContent = `${wVal}%`;
+      if (btnDel) btnDel.disabled = !S.sealHasImage;
+      if (btnReset) btnReset.disabled = !S.sealHasImage;
+    }
+
+    async function saveSealPos(immediate = false) {
+      const seal = S.master && S.master.seal;
+      if (!seal || !S.isAdmin || !S.sealHasImage) return;
+      const run = async () => {
+        const st = document.getElementById('lbl-seal-status');
+        try {
+          if (st) st.textContent = '저장 중…';
+          const res = await apiFetch('/api/worklog/seal/pos', {
+            method: 'PUT',
+            body: JSON.stringify({
+              xPct: seal.xPct,
+              yPct: seal.yPct,
+              wPct: seal.wPct,
+              enabled: Boolean(seal.enabled),
+            }),
+          });
+          const out = await res.json().catch(() => ({}));
+          if (!res.ok || !out.ok) {
+            if (st) st.textContent = out.error || '저장 실패';
+            toast(out.error || '도장 위치 저장 실패', 'err');
+            return;
+          }
+          S.master.seal = out.seal;
+          if (st) st.textContent = '저장됨';
+        } catch (e) {
+          if (st) st.textContent = '저장 오류';
+        }
+      };
+      if (_sealSaveTimer) clearTimeout(_sealSaveTimer);
+      if (immediate) {
+        await run();
+      } else {
+        _sealSaveTimer = setTimeout(run, 250);
+      }
+    }
+
+    function renderFormSealOverlay() {
+      const layer = document.getElementById('form-seal-layer');
+      const sheet = document.querySelector('#form-sheet-slot .wl-sheet');
+      if (!layer) return;
+      const seal = S.master && S.master.seal;
+      if (!S.formLoaded || !sheet || !seal || !seal.enabled || !S.sealHasImage) {
+        layer.style.display = 'none';
+        layer.replaceChildren();
+        return;
+      }
+      const rows = Array.from(sheet.querySelectorAll('tr[data-row]'));
+      const p2Row = rows.find((tr) => Number(tr.getAttribute('data-row') || 0) >= 64);
+      const p2Top = p2Row ? p2Row.offsetTop : Math.round(sheet.offsetHeight * 0.5);
+      const p2H = Math.max(120, sheet.offsetHeight - p2Top);
+
+      layer.style.display = '';
+      layer.style.left = '12px';
+      layer.style.top = `${12 + p2Top}px`;
+      layer.style.width = `${sheet.offsetWidth}px`;
+      layer.style.height = `${p2H}px`;
+      layer.style.zoom = sheet.style.zoom || '1';
+
+      const box = el('div', {
+        id: 'wd-seal-box',
+        class: S.isAdmin ? 'wd-seal-box editable' : 'wd-seal-box',
+        style: `left:${seal.xPct}%;top:${seal.yPct}%;width:${seal.wPct}%;`,
+      });
+      const img = el('img', {
+        id: 'wd-seal-img',
+        src: `${withSitePrefix('/api/worklog/seal')}?v=${S.sealVer}`,
+        alt: '도장',
+      });
+      img.draggable = false;
+      box.appendChild(img);
+
+      if (S.isAdmin) {
+        const handle = el('div', { id: 'wd-seal-resize', class: 'wd-seal-resize', title: '크기 조절' });
+        box.appendChild(handle);
+
+        let dragMode = null; // 'move' | 'resize'
+        let startX = 0;
+        let startY = 0;
+        let baseX = 0;
+        let baseY = 0;
+        let baseW = 12;
+
+        box.addEventListener('pointerdown', (e) => {
+          if (e.target === handle) return;
+          e.preventDefault();
+          dragMode = 'move';
+          startX = e.clientX;
+          startY = e.clientY;
+          baseX = Number(seal.xPct) || 0;
+          baseY = Number(seal.yPct) || 0;
+          box.setPointerCapture(e.pointerId);
+        });
+        handle.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dragMode = 'resize';
+          startX = e.clientX;
+          startY = e.clientY;
+          baseW = Number(seal.wPct) || 12;
+          handle.setPointerCapture(e.pointerId);
+        });
+
+        const onMove = (e) => {
+          if (!dragMode) return;
+          const rect = layer.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) return;
+          const dxPct = ((e.clientX - startX) / rect.width) * 100;
+          const dyPct = ((e.clientY - startY) / rect.height) * 100;
+          if (dragMode === 'move') {
+            const curW = Number(seal.wPct) || 12;
+            seal.xPct = Math.round(Math.max(0, Math.min(100 - curW, baseX + dxPct)) * 100) / 100;
+            seal.yPct = Math.round(Math.max(0, Math.min(95, baseY + dyPct)) * 100) / 100;
+            box.style.left = `${seal.xPct}%`;
+            box.style.top = `${seal.yPct}%`;
+          } else if (dragMode === 'resize') {
+            seal.wPct = Math.round(Math.max(3, Math.min(40, baseW + dxPct)) * 100) / 100;
+            box.style.width = `${seal.wPct}%`;
+            const rng = document.getElementById('rng-seal-size');
+            const lbl = document.getElementById('lbl-seal-size');
+            if (rng) rng.value = String(seal.wPct);
+            if (lbl) lbl.textContent = `${seal.wPct}%`;
+          }
+        };
+        const onUp = () => {
+          if (!dragMode) return;
+          dragMode = null;
+          saveSealPos(false);
+        };
+        box.addEventListener('pointermove', onMove);
+        box.addEventListener('pointerup', onUp);
+        box.addEventListener('pointercancel', onUp);
+        handle.addEventListener('pointermove', onMove);
+        handle.addEventListener('pointerup', onUp);
+        handle.addEventListener('pointercancel', onUp);
+      }
+
+      layer.replaceChildren(box);
+    }
+
     function updateAuthUI() {
       const lbl = document.getElementById('auth-label');
       const btn = document.getElementById('btn-auth');
       const btnMaster = document.getElementById('btn-master');
+      const btnSeal = document.getElementById('btn-form-seal');
+      const sealPanel = document.getElementById('form-seal-panel');
       if (S.isAdmin) {
         lbl.textContent = '관리자';
         btn.textContent = '로그아웃';
         btnMaster.style.display = '';
+        if (btnSeal) btnSeal.style.display = '';
       } else if (S.isOffice) {
         lbl.textContent = '사무실';
         btn.textContent = '로그아웃';
         btnMaster.style.display = 'none';
+        if (btnSeal) btnSeal.style.display = 'none';
+        if (sealPanel) sealPanel.style.display = 'none';
       } else {
         lbl.textContent = '비로그인';
         btn.textContent = '로그인';
         btnMaster.style.display = 'none';
+        if (btnSeal) btnSeal.style.display = 'none';
+        if (sealPanel) sealPanel.style.display = 'none';
       }
     }
 
@@ -2189,6 +2427,8 @@
         if (!r.ok) return;
         const out = await r.json().catch(() => null);
         if (out && out.excelUnmapped) S.excelUnmapped = out.excelUnmapped;
+        if (out && out.master) S.master = out.master;
+        if (out && out.sealHasImage !== undefined) S.sealHasImage = Boolean(out.sealHasImage);
       }).catch(() => { });
       if (effectiveViewMode() === 'form') {
         await Promise.all([loadFormStructureOnce(), masterUnmapP]);
@@ -2196,6 +2436,8 @@
         await masterUnmapP;
       }
       await loadDate(S.date || todayLocalYmd(), true);
+      renderFormSealOverlay();
+      syncSealPanelUI();
     }
 
     function buildTablesOnce(master) {
@@ -4522,6 +4764,104 @@
           applyBtn.disabled = false;
         }
       };
+
+      const btnFormSeal = document.getElementById('btn-form-seal');
+      const sealPanel = document.getElementById('form-seal-panel');
+      if (btnFormSeal && sealPanel) {
+        btnFormSeal.onclick = () => {
+          const open = sealPanel.style.display === 'flex';
+          sealPanel.style.display = open ? 'none' : 'flex';
+          syncSealPanelUI();
+        };
+      }
+      const inpSealFile = document.getElementById('inp-seal-file');
+      const btnSealUpload = document.getElementById('btn-seal-upload');
+      if (btnSealUpload && inpSealFile) {
+        btnSealUpload.onclick = () => inpSealFile.click();
+        inpSealFile.onchange = () => {
+          const f = inpSealFile.files && inpSealFile.files[0];
+          inpSealFile.value = '';
+          if (!f) return;
+          if (f.size > 1024 * 1024) {
+            toast('도장 이미지는 1MB 이하만 업로드할 수 있습니다.', 'err');
+            return;
+          }
+          const reader = new FileReader();
+          reader.onload = async () => {
+            try {
+              const res = await apiFetch('/api/worklog/seal', {
+                method: 'PUT',
+                body: JSON.stringify({ dataUrl: String(reader.result || '') }),
+              });
+              const out = await res.json().catch(() => ({}));
+              if (!res.ok || !out.ok) {
+                toast(out.error || '도장 업로드 실패', 'err');
+                return;
+              }
+              if (S.master) S.master.seal = out.seal;
+              S.sealHasImage = true;
+              S.sealVer++;
+              renderFormSealOverlay();
+              syncSealPanelUI();
+              const st = document.getElementById('lbl-seal-status');
+              if (st) st.textContent = '업로드 완료';
+            } catch (e) {
+              toast(`도장 업로드 오류: ${e.message}`, 'err');
+            }
+          };
+          reader.readAsDataURL(f);
+        };
+      }
+      const chkSealEnabled = document.getElementById('chk-seal-enabled');
+      if (chkSealEnabled) {
+        chkSealEnabled.onchange = async () => {
+          if (!S.master || !S.master.seal) return;
+          S.master.seal.enabled = chkSealEnabled.checked;
+          renderFormSealOverlay();
+          await saveSealPos(true);
+        };
+      }
+      const rngSealSize = document.getElementById('rng-seal-size');
+      if (rngSealSize) {
+        rngSealSize.oninput = () => {
+          if (!S.master || !S.master.seal) return;
+          const v = Number(rngSealSize.value);
+          S.master.seal.wPct = v;
+          const lbl = document.getElementById('lbl-seal-size');
+          if (lbl) lbl.textContent = `${v}%`;
+          const box = document.getElementById('wd-seal-box');
+          if (box) box.style.width = `${v}%`;
+          saveSealPos(false);
+        };
+      }
+      const btnSealReset = document.getElementById('btn-seal-reset');
+      if (btnSealReset) {
+        btnSealReset.onclick = async () => {
+          if (!S.master) return;
+          S.master.seal = { enabled: true, xPct: 78, yPct: 86, wPct: 12, page: 'last' };
+          renderFormSealOverlay();
+          syncSealPanelUI();
+          await saveSealPos(true);
+        };
+      }
+      const btnSealDelete = document.getElementById('btn-seal-delete');
+      if (btnSealDelete) {
+        btnSealDelete.onclick = async () => {
+          if (!confirm('등록된 도장 이미지를 삭제하시겠습니까?')) return;
+          const res = await apiFetch('/api/worklog/seal', { method: 'DELETE' });
+          const out = await res.json().catch(() => ({}));
+          if (!res.ok || !out.ok) {
+            toast(out.error || '도장 삭제 실패', 'err');
+            return;
+          }
+          S.sealHasImage = false;
+          if (S.master) delete S.master.seal;
+          renderFormSealOverlay();
+          syncSealPanelUI();
+          const st = document.getElementById('lbl-seal-status');
+          if (st) st.textContent = '삭제됨';
+        };
+      }
 
       document.getElementById('btn-theme').onclick = () => {
         const cur = document.documentElement.getAttribute('data-theme') || 'light';

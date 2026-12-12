@@ -70,6 +70,9 @@ const WORKLOG_MAX_BODY_BYTES = 256 * 1024; // 256KB
 const WORKLOG_LINE_MAX_LEN = 200;
 const WORKLOG_PREV_MAX_LINES = 7;
 const WORKLOG_TODAY_MAX_LINES = 8;
+const WORKLOG_SEAL_PNG = path.join(WORKLOG_DIR, 'seal.png');
+const WORKLOG_SEAL_JPG = path.join(WORKLOG_DIR, 'seal.jpg');
+const WORKLOG_SEAL_MAX_BYTES = 1 * 1024 * 1024; // 1MB
 const AI_PROVIDERS = new Set(['gemini', 'deepseek', 'lmstudio', 'opencode', 'custom']);
 
 // 모델명·주소는 사용자가 바꿀 수 있는 제안값임 (WD-82)
@@ -3644,6 +3647,277 @@ function validateAndNormalizeWorklogBody(body, master) {
   return { normalized, warnings };
 }
 
+function saveWorklogDayRecord(dateStr, body, master, updatedBy) {
+  const logPath = path.join(WORKLOG_LOGS_DIR, `${dateStr}.json`);
+  const { normalized, warnings } = validateAndNormalizeWorklogBody(body, master);
+  // WD-165: 기존 기록의 prevAdjust / prevAdjustNote 는 서버가 보존 (클라이언트 본문에서 받지 않음)
+  let prevAdjust = null;
+  let prevAdjustNote = null;
+  if (fs.existsSync(logPath)) {
+    try {
+      const prevRaw = JSON.parse(fs.readFileSync(logPath, 'utf8'));
+      if (prevRaw && prevRaw.prevAdjust && typeof prevRaw.prevAdjust === 'object') {
+        prevAdjust = prevRaw.prevAdjust;
+      }
+      if (prevRaw && typeof prevRaw.prevAdjustNote === 'string' && prevRaw.prevAdjustNote) {
+        prevAdjustNote = prevRaw.prevAdjustNote;
+      }
+    } catch { }
+  }
+  const savedLog = {
+    date: dateStr,
+    ...normalized,
+    updatedAt: new Date().toISOString(),
+    updatedBy,
+  };
+  if (prevAdjust) savedLog.prevAdjust = prevAdjust;
+  if (prevAdjustNote) savedLog.prevAdjustNote = prevAdjustNote;
+  writeJsonAtomicSync(logPath, savedLog);
+
+  const logsMap = loadAllWorklogLogsMap();
+  const ym = dateStr.slice(0, 7);
+  markWorklogDirtyFromMonth(ym, logsMap);
+  return { savedLog, logsMap, ym, warnings };
+}
+
+function normWorklogSectionName(s) {
+  return String(s || '').replace(/[\s#-]+/g, '').toLowerCase();
+}
+
+function collectWorkSubTexts(node, out = []) {
+  if (!node || !Array.isArray(node.c)) return out;
+  for (const ch of node.c) {
+    if (!ch || typeof ch !== 'object') continue;
+    const t = String(ch.t || '').trim();
+    if (t) out.push(t);
+    collectWorkSubTexts(ch, out);
+  }
+  return out;
+}
+
+function mergeAiWorkIntoWorklog(workTree, existingWorkToday, sections, mode) {
+  const secList = Array.isArray(sections) && sections.length > 0 ? sections : ['공통공사'];
+  const commonSec = secList.find((s) => s === '공통공사') || secList[0];
+  const warnings = [];
+  const incomingBySec = {};
+
+  const pushLine = (sec, rawLine) => {
+    let line = String(rawLine || '').trim();
+    if (!line) return;
+    if (line.length > WORKLOG_LINE_MAX_LEN) {
+      warnings.push(`[${sec}] ${WORKLOG_LINE_MAX_LEN}자 초과로 잘림`);
+      line = line.slice(0, WORKLOG_LINE_MAX_LEN);
+    }
+    if (!incomingBySec[sec]) incomingBySec[sec] = [];
+    incomingBySec[sec].push(line);
+  };
+
+  for (const top of workTree) {
+    if (!top || typeof top !== 'object') continue;
+    const topTitle = String(top.t || '').trim();
+    if (!topTitle) continue;
+    const tNorm = normWorklogSectionName(topTitle);
+
+    let matchedSingle = secList.find((s) => normWorklogSectionName(s) === tNorm) || null;
+    let multiCandidates = null;
+
+    if (!matchedSingle) {
+      const partials = secList.filter((s) => {
+        const sn = normWorklogSectionName(s);
+        return sn && tNorm && (tNorm.includes(sn) || sn.includes(tNorm));
+      });
+      if (partials.length === 1) {
+        matchedSingle = partials[0];
+      }
+    }
+
+    if (!matchedSingle) {
+      const prefixes = secList.filter((s) => {
+        const baseNorm = normWorklogSectionName(String(s).replace(/#\d+/g, ''));
+        return baseNorm && baseNorm === tNorm && /#\d+/.test(String(s));
+      });
+      if (prefixes.length >= 2) {
+        multiCandidates = prefixes;
+      }
+    }
+
+    if (!matchedSingle && !multiCandidates) {
+      matchedSingle = commonSec;
+      warnings.push(`미매칭 묶음 '${topTitle}' → ${commonSec}`);
+    }
+
+    const children = Array.isArray(top.c) ? top.c : [];
+    if (children.length === 0) {
+      const line = topTitle.startsWith('-') ? topTitle : `- ${topTitle}`;
+      pushLine(matchedSingle || commonSec, line);
+      continue;
+    }
+
+    for (const ch of children) {
+      if (!ch || typeof ch !== 'object') continue;
+      const base = String(ch.t || '').trim();
+      if (!base) continue;
+      const subs = collectWorkSubTexts(ch);
+      let line = base.startsWith('-') ? base : `- ${base}`;
+      if (subs.length > 0) {
+        line = `${line} (${subs.join(', ')})`;
+      }
+
+      if (multiCandidates) {
+        const nums = Array.from(base.matchAll(/#(\d+)/g)).map((m) => m[1]);
+        const hitSecs = [];
+        if (nums.length > 0) {
+          for (const num of nums) {
+            const re = new RegExp(`#${num}(?!\\d)`);
+            for (const cand of multiCandidates) {
+              if (re.test(cand) && !hitSecs.includes(cand)) hitSecs.push(cand);
+            }
+          }
+        }
+        if (hitSecs.length > 0) {
+          for (const hs of hitSecs) pushLine(hs, line);
+        } else {
+          if (!secList.includes('공통공사')) {
+            warnings.push(`번호 없는 항목 '${base}' → ${commonSec}`);
+          }
+          pushLine(commonSec, line);
+        }
+      } else {
+        pushLine(matchedSingle, line);
+      }
+    }
+  }
+
+  const nextWorkToday = {};
+  for (const sec of secList) {
+    const prevLines = Array.isArray(existingWorkToday && existingWorkToday[sec])
+      ? existingWorkToday[sec].map((x) => String(x || '').trim()).filter(Boolean)
+      : [];
+    nextWorkToday[sec] = [...prevLines];
+  }
+
+  const applied = {};
+  const normCmp = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  for (const [sec, lines] of Object.entries(incomingBySec)) {
+    if (!lines || lines.length === 0) continue;
+    const baseList = mode === 'replace' ? [] : (nextWorkToday[sec] || []);
+    const seen = new Set(baseList.map(normCmp));
+    const merged = [...baseList];
+    const addedForSec = [];
+    for (const ln of lines) {
+      const cmp = normCmp(ln);
+      if (seen.has(cmp)) continue;
+      if (merged.length >= WORKLOG_TODAY_MAX_LINES) {
+        warnings.push(`[${sec}] 최대 ${WORKLOG_TODAY_MAX_LINES}줄 초과로 일부 생략`);
+        break;
+      }
+      seen.add(cmp);
+      merged.push(ln);
+      addedForSec.push(ln);
+    }
+    nextWorkToday[sec] = merged;
+    applied[sec] = mode === 'replace' ? merged : addedForSec;
+  }
+
+  return { nextWorkToday, applied, warnings };
+}
+
+function findWorklogSealFile() {
+  if (fs.existsSync(WORKLOG_SEAL_PNG)) return { path: WORKLOG_SEAL_PNG, mime: 'image/png' };
+  if (fs.existsSync(WORKLOG_SEAL_JPG)) return { path: WORKLOG_SEAL_JPG, mime: 'image/jpeg' };
+  return null;
+}
+
+function deleteWorklogSealFiles() {
+  for (const fp of [WORKLOG_SEAL_PNG, WORKLOG_SEAL_JPG]) {
+    try { if (fs.existsSync(fp)) fs.unlinkSync(fp); } catch { }
+  }
+}
+
+function parseWorklogSealImage(dataUrl) {
+  const s = String(dataUrl || '').trim();
+  const m = s.match(/^data:image\/(png|jpeg|jpg);base64,([A-Za-z0-9+/=\r\n]+)$/i);
+  if (!m) return { error: 'PNG 또는 JPEG dataUrl 형식이 필요합니다.' };
+  const buf = Buffer.from(m[2].replace(/\s+/g, ''), 'base64');
+  if (buf.length === 0 || buf.length > WORKLOG_SEAL_MAX_BYTES) {
+    return { error: '도장 이미지는 1MB 이하여야 합니다.' };
+  }
+  const isPng = buf.length >= 8
+    && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47
+    && buf[4] === 0x0D && buf[5] === 0x0A && buf[6] === 0x1A && buf[7] === 0x0A;
+  const isJpg = buf.length >= 3 && buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF;
+  if (!isPng && !isJpg) {
+    return { error: '유효한 PNG 또는 JPEG 이미지 파일이 아닙니다.' };
+  }
+  return { buf, ext: isPng ? 'png' : 'jpg', mime: isPng ? 'image/png' : 'image/jpeg' };
+}
+
+function normalizeWorklogSealPos(raw, prevSeal) {
+  const base = (prevSeal && typeof prevSeal === 'object')
+    ? prevSeal
+    : { enabled: true, xPct: 78, yPct: 86, wPct: 12, page: 'last' };
+  const xPct = raw && raw.xPct !== undefined ? Number(raw.xPct) : Number(base.xPct);
+  const yPct = raw && raw.yPct !== undefined ? Number(raw.yPct) : Number(base.yPct);
+  const wPct = raw && raw.wPct !== undefined ? Number(raw.wPct) : Number(base.wPct);
+  const enabled = raw && raw.enabled !== undefined ? Boolean(raw.enabled) : Boolean(base.enabled);
+  if (
+    !Number.isFinite(xPct) || xPct < 0 || xPct > 100
+    || !Number.isFinite(yPct) || yPct < 0 || yPct > 100
+    || !Number.isFinite(wPct) || wPct < 3 || wPct > 40
+  ) {
+    return null;
+  }
+  return {
+    enabled,
+    xPct: Math.round(xPct * 100) / 100,
+    yPct: Math.round(yPct * 100) / 100,
+    wPct: Math.round(wPct * 100) / 100,
+    page: 'last',
+  };
+}
+
+function injectSealIntoPrintHtml(htmlText, master) {
+  const seal = master && master.seal;
+  if (!seal || !seal.enabled) return null;
+  const fileInfo = findWorklogSealFile();
+  if (!fileInfo) return null;
+  let b64;
+  try {
+    b64 = fs.readFileSync(fileInfo.path).toString('base64');
+  } catch {
+    return null;
+  }
+  const dataUri = `data:${fileInfo.mime};base64,${b64}`;
+  const xPct = Math.max(0, Math.min(100, Number(seal.xPct) || 78));
+  const yPct = Math.max(0, Math.min(100, Number(seal.yPct) || 86));
+  const wPct = Math.max(3, Math.min(40, Number(seal.wPct) || 12));
+  const sealCss = `\n.page.wd-seal-page{position:relative;}\n.wd-seal{position:absolute;left:${xPct}%;top:${yPct}%;width:${wPct}%;height:auto;pointer-events:none;z-index:5;-webkit-print-color-adjust:exact;print-color-adjust:exact;}\n@media print{.wd-seal{-webkit-print-color-adjust:exact;print-color-adjust:exact;}}\n`;
+  let out = htmlText.replace('</style>', `${sealCss}</style>`);
+  const imgTag = `<img class="wd-seal" src="${dataUri}" alt="">`;
+  let injected = 0;
+  out = out.replace(/<div class="page([^"]*)" data-page="(\d+)">/g, (full, cls, numStr) => {
+    const num = Number(numStr);
+    if (num > 0 && num % 2 === 0) {
+      injected++;
+      return `<div class="page${cls} wd-seal-page" data-page="${numStr}">${imgTag}`;
+    }
+    return full;
+  });
+  if (injected === 0) {
+    const lastIdx = out.lastIndexOf('<div class="page');
+    if (lastIdx >= 0) {
+      const closeIdx = out.indexOf('>', lastIdx);
+      if (closeIdx > lastIdx) {
+        const before = out.slice(0, lastIdx);
+        const tag = out.slice(lastIdx, closeIdx + 1).replace('class="page', 'class="page wd-seal-page');
+        const after = out.slice(closeIdx + 1);
+        out = `${before}${tag}${imgTag}${after}`;
+      }
+    }
+  }
+  return out;
+}
+
 let _worklogFormCache = { key: '', buf: null };
 
 async function handleWorklogApi(req, res, p, url) {
@@ -3796,7 +4070,73 @@ async function handleWorklogApi(req, res, p, url) {
         sectionNodes: master.sectionNodes,
         retired: master.retired,
         excelUnmapped: computeExcelUnmapped(master),
+        sealHasImage: Boolean(findWorklogSealFile()),
       });
+    }
+
+    // 1-s. 도장(직인) 이미지 및 위치 API (WD-181)
+    if (p === '/api/worklog/seal' && req.method === 'GET') {
+      const fileInfo = findWorklogSealFile();
+      if (!fileInfo) return json(res, 404, { error: '등록된 도장 이미지가 없습니다.' });
+      const buf = fs.readFileSync(fileInfo.path);
+      res.writeHead(200, {
+        'Content-Type': fileInfo.mime,
+        'Content-Length': buf.length,
+        'Cache-Control': 'no-store',
+      });
+      res.end(buf);
+      return;
+    }
+    if (p === '/api/worklog/seal' && req.method === 'PUT') {
+      if (!authed(req)) return json(res, 403, { error: '관리자 권한이 필요합니다.' });
+      let body;
+      try {
+        body = await readBody(req, Math.ceil(WORKLOG_SEAL_MAX_BYTES * 1.6));
+      } catch (e) {
+        return json(res, e && e.message === 'too large' ? 413 : 400, { error: '잘못된 요청 본문입니다(1MB 이하 PNG/JPEG).' });
+      }
+      const parsed = parseWorklogSealImage(body && body.dataUrl);
+      if (parsed.error) return json(res, 400, { error: parsed.error });
+      fs.mkdirSync(WORKLOG_DIR, { recursive: true });
+      deleteWorklogSealFiles();
+      const targetPath = parsed.ext === 'png' ? WORKLOG_SEAL_PNG : WORKLOG_SEAL_JPG;
+      const tmpPath = `${targetPath}.tmp.${process.pid}.${Date.now()}`;
+      fs.writeFileSync(tmpPath, parsed.buf);
+      renameWithLockRetry(tmpPath, targetPath);
+
+      const master = ensureWorklogMaster();
+      master.seal = normalizeWorklogSealPos({ enabled: true }, master.seal)
+        || { enabled: true, xPct: 78, yPct: 86, wPct: 12, page: 'last' };
+      master.updatedAt = new Date().toISOString();
+      writeJsonAtomicSync(WORKLOG_MASTER_FILE, master);
+      return json(res, 200, { ok: true, seal: master.seal, mime: parsed.mime, sealHasImage: true });
+    }
+    if (p === '/api/worklog/seal/pos' && req.method === 'PUT') {
+      if (!authed(req)) return json(res, 403, { error: '관리자 권한이 필요합니다.' });
+      let body;
+      try {
+        body = await readBody(req, 16 * 1024);
+      } catch {
+        return json(res, 400, { error: '잘못된 요청 본문입니다.' });
+      }
+      const master = ensureWorklogMaster();
+      const nextSeal = normalizeWorklogSealPos(body, master.seal);
+      if (!nextSeal) {
+        return json(res, 400, { error: '도장 좌표/크기 범위가 올바르지 않습니다 (x/y: 0~100, w: 3~40).' });
+      }
+      master.seal = nextSeal;
+      master.updatedAt = new Date().toISOString();
+      writeJsonAtomicSync(WORKLOG_MASTER_FILE, master);
+      return json(res, 200, { ok: true, seal: master.seal });
+    }
+    if (p === '/api/worklog/seal' && req.method === 'DELETE') {
+      if (!authed(req)) return json(res, 403, { error: '관리자 권한이 필요합니다.' });
+      deleteWorklogSealFiles();
+      const master = ensureWorklogMaster();
+      delete master.seal;
+      master.updatedAt = new Date().toISOString();
+      writeJsonAtomicSync(WORKLOG_MASTER_FILE, master);
+      return json(res, 200, { ok: true, sealHasImage: false });
     }
 
     // 2. PUT /api/worklog/master (관리자 전용)
@@ -5165,12 +5505,15 @@ async function handleWorklogApi(req, res, p, url) {
             });
             res.end(outBuf);
           } else {
+            const rawHtml = fs.readFileSync(tmpOut, 'utf8');
+            const withSeal = injectSealIntoPrintHtml(rawHtml, master);
+            const finalBuf = withSeal !== null ? Buffer.from(withSeal, 'utf8') : fs.readFileSync(tmpOut);
             res.writeHead(200, {
               'Content-Type': 'text/html; charset=utf-8',
-              'Content-Length': outBuf.length,
+              'Content-Length': finalBuf.length,
               'Cache-Control': 'no-store',
             });
-            res.end(outBuf);
+            res.end(finalBuf);
           }
           return;
         } catch (e) {
@@ -5226,34 +5569,12 @@ async function handleWorklogApi(req, res, p, url) {
           return json(res, e.message === 'too large' ? 413 : 400, { error: '잘못된 요청 본문입니다.' });
         }
         const master = ensureWorklogMaster();
-        const { normalized, warnings } = validateAndNormalizeWorklogBody(body, master);
-        // WD-165: 기존 기록의 prevAdjust / prevAdjustNote 는 서버가 보존 (클라이언트 본문에서 받지 않음)
-        let prevAdjust = null;
-        let prevAdjustNote = null;
-        if (fs.existsSync(logPath)) {
-          try {
-            const prevRaw = JSON.parse(fs.readFileSync(logPath, 'utf8'));
-            if (prevRaw && prevRaw.prevAdjust && typeof prevRaw.prevAdjust === 'object') {
-              prevAdjust = prevRaw.prevAdjust;
-            }
-            if (prevRaw && typeof prevRaw.prevAdjustNote === 'string' && prevRaw.prevAdjustNote) {
-              prevAdjustNote = prevRaw.prevAdjustNote;
-            }
-          } catch { }
-        }
-        const savedLog = {
-          date: dateStr,
-          ...normalized,
-          updatedAt: new Date().toISOString(),
-          updatedBy: authed(req) ? 'admin' : 'office',
-        };
-        if (prevAdjust) savedLog.prevAdjust = prevAdjust;
-        if (prevAdjustNote) savedLog.prevAdjustNote = prevAdjustNote;
-        writeJsonAtomicSync(logPath, savedLog);
-
-        const logsMap = loadAllWorklogLogsMap();
-        const ym = dateStr.slice(0, 7);
-        markWorklogDirtyFromMonth(ym, logsMap);
+        const { savedLog, logsMap, ym, warnings } = saveWorklogDayRecord(
+          dateStr,
+          body,
+          master,
+          authed(req) ? 'admin' : 'office',
+        );
         const excelSync = await syncWorklogMonthExcel(ym);
         enqueueWorklogDirtySync();
 
@@ -5299,6 +5620,75 @@ async function handleWorklogApi(req, res, p, url) {
         enqueueWorklogDirtySync();
         return json(res, 200, { ok: true, date: dateStr, excelSync, warnings: delWarnings });
       }
+    }
+
+    // 6. POST /api/worklog/import-work (WD-180: AI 작업 내용 → 작업일지 금일 작업 반영)
+    if (p === '/api/worklog/import-work' && req.method === 'POST') {
+      let body;
+      try {
+        body = await readBody(req, WORKLOG_MAX_BODY_BYTES);
+      } catch (e) {
+        return json(res, e && e.message === 'too large' ? 413 : 400, { error: '잘못된 요청 본문입니다.' });
+      }
+      const dateStr = String((body && body.date) || '').trim();
+      if (!isValidWorklogDate(dateStr)) {
+        return json(res, 400, { error: '날짜(YYYY-MM-DD) 형식이 올바르지 않습니다.' });
+      }
+      const workTree = body && Array.isArray(body.work) ? body.work : null;
+      if (!workTree || workTree.length === 0) {
+        return json(res, 400, { error: 'work 배열이 비어 있거나 올바르지 않습니다.' });
+      }
+      const mode = body.mode === 'replace' ? 'replace' : 'append';
+      const master = ensureWorklogMaster();
+      const logPath = path.join(WORKLOG_LOGS_DIR, `${dateStr}.json`);
+      let baseLog = {
+        date: dateStr,
+        weather: '',
+        tempMin: null,
+        tempMax: null,
+        rain: null,
+        progress: {},
+        workToday: normalizeWorkLinesObj({}, master.sections || []),
+        workPrevOverride: null,
+        quantities: {},
+        crew: {},
+        equip: {},
+        material: {},
+      };
+      if (fs.existsSync(logPath)) {
+        try {
+          const existing = JSON.parse(fs.readFileSync(logPath, 'utf8'));
+          if (existing && typeof existing === 'object') {
+            baseLog = { ...baseLog, ...existing };
+          }
+        } catch { }
+      }
+
+      const { nextWorkToday, applied, warnings } = mergeAiWorkIntoWorklog(
+        workTree,
+        baseLog.workToday,
+        master.sections || [],
+        mode,
+      );
+      const nextBody = {
+        ...baseLog,
+        workToday: nextWorkToday,
+      };
+      const { warnings: normWarnings, ym } = saveWorklogDayRecord(
+        dateStr,
+        nextBody,
+        master,
+        authed(req) ? 'admin' : 'office',
+      );
+      const excelSync = await syncWorklogMonthExcel(ym);
+      enqueueWorklogDirtySync();
+      return json(res, 200, {
+        ok: true,
+        date: dateStr,
+        applied,
+        warnings: [...warnings, ...normWarnings],
+        excelSync,
+      });
     }
 
     return json(res, 404, { error: '요청한 작업일지 API 엔드포인트를 찾을 수 없습니다.' });
